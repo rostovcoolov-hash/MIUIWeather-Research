@@ -130,6 +130,134 @@ jobs:
           print("Java class names remain com.miui.weather2.* intentionally; only Android application identity and provider authorities are isolated.")
           PY
 
+      - name: Add native Android location fallback when Google Play services are absent
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          matches = list(root.glob("smali*/com/miui/weather2/tools/v.smali"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one location helper v.smali, found {len(matches)}")
+          p = matches[0]
+          s = p.read_text(encoding="utf-8")
+
+          old_iface = ".implements Lcom/google/android/gms/common/api/GoogleApiClient$OnConnectionFailedListener;\n"
+          new_iface = old_iface + ".implements Landroid/location/LocationListener;\n"
+          if s.count(old_iface) != 1:
+              raise SystemExit("Could not find the expected original LocationGetter interface declaration")
+          s = s.replace(old_iface, new_iface, 1)
+
+          old_fallback = '''    :cond_0
+              const-string p1, "Wth2:LocationGetter"
+
+              const-string v0, "Google play services is not available "
+
+              .line 10
+              invoke-static {p1, v0}, Lo2/c;->h(Ljava/lang/String;Ljava/lang/String;)V
+          '''
+          new_fallback = '''    :cond_0
+              invoke-direct {p0}, Lcom/miui/weather2/tools/v;->m()V
+
+              const-string p1, "Wth2:LocationGetter"
+
+              const-string v0, "Google Play services unavailable; using Android LocationManager fallback"
+
+              .line 10
+              invoke-static {p1, v0}, Lo2/c;->h(Ljava/lang/String;Ljava/lang/String;)V
+          '''
+          if s.count(old_fallback) != 1:
+              raise SystemExit("Could not locate the exact no-GMS branch in LocationGetter.handleMessage")
+          s = s.replace(old_fallback, new_fallback, 1)
+
+          marker = ".method public c()Landroid/location/Location;\n"
+          if s.count(marker) != 1:
+              raise SystemExit("Could not locate LocationGetter.c() insertion point")
+          additions = '''.method private m()V
+              .locals 6
+
+              invoke-static {}, Lcom/miui/weather2/WeatherApplication;->i()Lcom/miui/weather2/WeatherApplication;
+              move-result-object v0
+
+              const-string v1, "android.permission.ACCESS_FINE_LOCATION"
+              invoke-static {v0, v1}, Landroidx/core/content/a;->checkSelfPermission(Landroid/content/Context;Ljava/lang/String;)I
+              move-result v1
+              if-eqz v1, :permission_ok
+
+              const-string v1, "android.permission.ACCESS_COARSE_LOCATION"
+              invoke-static {v0, v1}, Landroidx/core/content/a;->checkSelfPermission(Landroid/content/Context;Ljava/lang/String;)I
+              move-result v1
+              if-eqz v1, :permission_ok
+
+              const-string v1, "Wth2:LocationGetter"
+              const-string v2, "Android LocationManager fallback: location permission missing"
+              invoke-static {v1, v2}, Lo2/c;->h(Ljava/lang/String;Ljava/lang/String;)V
+              return-void
+
+          :permission_ok
+              const-string v1, "location"
+              invoke-virtual {v0, v1}, Landroid/content/Context;->getSystemService(Ljava/lang/String;)Ljava/lang/Object;
+              move-result-object v1
+              check-cast v1, Landroid/location/LocationManager;
+              if-eqz v1, :done
+
+              const-string v2, "gps"
+              invoke-virtual {v1, v2}, Landroid/location/LocationManager;->isProviderEnabled(Ljava/lang/String;)Z
+              move-result v5
+              if-eqz v5, :network
+              const-wide/16 v3, 0x3e8
+              const/4 v5, 0x0
+              invoke-virtual {v1, v2, v3, v4, v5, p0}, Landroid/location/LocationManager;->requestLocationUpdates(Ljava/lang/String;JFLandroid/location/LocationListener;)V
+
+          :network
+              const-string v2, "network"
+              invoke-virtual {v1, v2}, Landroid/location/LocationManager;->isProviderEnabled(Ljava/lang/String;)Z
+              move-result v5
+              if-eqz v5, :done
+              const-wide/16 v3, 0x3e8
+              const/4 v5, 0x0
+              invoke-virtual {v1, v2, v3, v4, v5, p0}, Landroid/location/LocationManager;->requestLocationUpdates(Ljava/lang/String;JFLandroid/location/LocationListener;)V
+
+          :done
+              return-void
+          .end method
+
+          .method public onLocationChanged(Landroid/location/Location;)V
+              .locals 2
+              if-eqz p1, :done
+              iput-object p1, p0, Lcom/miui/weather2/tools/v;->g:Landroid/location/Location;
+              const-string v0, "Wth2:LocationGetter"
+              const-string v1, "Android LocationManager fallback received a location"
+              invoke-static {v0, v1}, Lo2/c;->h(Ljava/lang/String;Ljava/lang/String;)V
+          :done
+              return-void
+          .end method
+
+          .method public onProviderDisabled(Ljava/lang/String;)V
+              .locals 0
+              return-void
+          .end method
+
+          .method public onProviderEnabled(Ljava/lang/String;)V
+              .locals 0
+              return-void
+          .end method
+
+          .method public onStatusChanged(Ljava/lang/String;ILandroid/os/Bundle;)V
+              .locals 0
+              return-void
+          .end method
+
+          '''
+          s = s.replace(marker, additions + marker, 1)
+          if s.count("Android LocationManager fallback") < 2 or ".implements Landroid/location/LocationListener;" not in s:
+              raise SystemExit("Fallback injection verification failed")
+          p.write_text(s, encoding="utf-8")
+          print("Injected GPS/network LocationManager fallback and LocationListener callbacks.")
+          PY
+
       - name: Build, align, sign, and verify standalone APK
         run: |
           set -euxo pipefail
