@@ -69,8 +69,8 @@ jobs:
           text = text.replace('weather;weatherinfo', 'miuiweather_research;miuiweatherinfo_research')
           old_permission = 'com.miui.weather2.permission.WRITE_DB'
           new_permission = 'com.rostovcoolov.miuweather.original.permission.WRITE_DB'
-          if text.count(old_permission) != 2:
-              raise SystemExit(f"Expected exactly two custom WRITE_DB permission references, found {text.count(old_permission)}")
+          if text.count(old_permission) != 3:
+              raise SystemExit(f"Expected exactly three custom WRITE_DB permission references, found {text.count(old_permission)}")
           text = text.replace(old_permission, new_permission)
           manifest_path.write_text(text, encoding="utf-8")
 
@@ -87,8 +87,11 @@ jobs:
               raise SystemExit(f"Unexpected WeatherProvider authorities: {authorities!r}")
           declared = [p.get('{%s}name' % ns['android']) for p in tree.getroot().findall('permission')]
           used = [p.get('{%s}name' % ns['android']) for p in tree.getroot().findall('uses-permission')]
-          if declared.count('com.rostovcoolov.miuweather.original.permission.WRITE_DB') != 1 or used.count('com.rostovcoolov.miuweather.original.permission.WRITE_DB') != 1:
-              raise SystemExit("Standalone WRITE_DB permission was not isolated correctly")
+          custom_permission = 'com.rostovcoolov.miuweather.original.permission.WRITE_DB'
+          if declared.count(custom_permission) != 1 or used.count(custom_permission) != 1:
+              raise SystemExit("Standalone WRITE_DB permission declaration/use was not isolated correctly")
+          if providers[0].get('{%s}writePermission' % ns['android']) != custom_permission:
+              raise SystemExit("WeatherProvider writePermission was not isolated correctly")
           if any('com.miui.weather2.permission.WRITE_DB' == value for value in declared + used):
               raise SystemExit("Original WRITE_DB permission name remains in manifest")
 
