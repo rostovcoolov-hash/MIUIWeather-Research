@@ -24,13 +24,15 @@ object OriginalMglRuntime {
         fun resume() = invokeNoArgs("e")
         fun pause() = invokeNoArgs("a")
 
-        fun setWeatherData(data: List<Any>) {
+        /** The original u2.s.C method accepts List<CityData>, not List<WeatherData>. */
+        fun setCityData(data: List<Any>) {
             val method = delegate.javaClass.getDeclaredMethod("C", List::class.java)
             method.isAccessible = true
             method.invoke(delegate, data)
         }
 
-        fun selectCity(cityId: String, weatherType: Int, animated: Boolean) {
+        /** cityIndex is the selected page index; u2.s.F converts it to a swipe direction. */
+        fun selectCity(cityId: String, cityIndex: Int, animated: Boolean) {
             val method = delegate.javaClass.getDeclaredMethod(
                 "F",
                 String::class.java,
@@ -38,7 +40,7 @@ object OriginalMglRuntime {
                 Boolean::class.javaPrimitiveType!!
             )
             method.isAccessible = true
-            method.invoke(delegate, cityId, weatherType, animated)
+            method.invoke(delegate, cityId, cityIndex, animated)
         }
 
         fun release() {
@@ -78,11 +80,11 @@ object OriginalMglRuntime {
             ClassLoader.getSystemClassLoader()
         )
 
-        // The renderer's display helpers call WeatherApplication.i().
-        // The original singleton field is named "j" in this APK's DEX.
+        // JADX confirms the actual DEX field name is f5293j (not the decompiler's
+        // shortened comment label "j"). The original renderer calls WeatherApplication.i().
         val appClass = loader.loadClass("com.miui.weather2.WeatherApplication")
         val originalApp = appClass.getDeclaredConstructor().newInstance() as Context
-        val singleton = appClass.getDeclaredField("j").apply { isAccessible = true }
+        val singleton = appClass.getDeclaredField("f5293j").apply { isAccessible = true }
         singleton.set(null, originalApp)
 
         val originalContext = OriginalPackageContext(appContext, originalApp, loader)
@@ -94,19 +96,22 @@ object OriginalMglRuntime {
         nativeClass.getMethod("init").invoke(null)
         val version = nativeClass.getMethod("getVersion").invoke(null) as? String ?: "unknown"
 
-        // MglContext.getInstance() is intentionally deferred to u2.m's GL callbacks:
-        // EGL must be current before the native renderer context is created.
-
+        // MglContext is created by the original u2.m renderer inside onSurfaceCreated,
+        // when GLSurfaceView has made its EGL context current.
         return LoadedEngine(loader, version, originalApp).also { cached = it }
     }
 
-    /** Create a minimal original WeatherData model for a first renderer smoke test. */
-    fun createWeatherData(
+    /**
+     * Build the exact object shape expected by u2.m.G(): CityData -> WeatherData
+     * -> RealTimeData. This is only a structural smoke-test payload, not live weather.
+     */
+    fun createCityData(
         context: Context,
         cityId: String,
         weatherTypeCode: String = "0",
         temperature: String = "22",
-        humidity: String = "55"
+        humidity: String = "55",
+        cityName: String = "Test city"
     ): Any {
         val loader = initialize(context).classLoader
         val realtimeClass = loader.loadClass("com.miui.weather2.structures.RealTimeData")
@@ -123,7 +128,15 @@ object OriginalMglRuntime {
         weatherClass.getMethod("setRealTime", realtimeClass).invoke(weather, realtime)
         weatherClass.getDeclaredField("mCityId").apply { isAccessible = true }
             .set(weather, cityId)
-        return weather
+
+        val cityClass = loader.loadClass("com.miui.weather2.structures.CityData")
+        val city = cityClass.getDeclaredConstructor().newInstance()
+        cityClass.getMethod("setCityId", String::class.java).invoke(city, cityId)
+        cityClass.getMethod("setName", String::class.java).invoke(city, cityName)
+        cityClass.getMethod("setPosition", Int::class.javaPrimitiveType)
+            .invoke(city, 0)
+        cityClass.getMethod("setWeatherData", weatherClass).invoke(city, weather)
+        return city
     }
 
     /** Create the GL surface with MIUI's package identity but host resources. */
