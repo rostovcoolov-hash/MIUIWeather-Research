@@ -44,6 +44,15 @@ jobs:
           readelf -Ws "$RUNNER_TEMP/miui-decompiled/native/libmglnative.so" > "$RUNNER_TEMP/miui-decompiled/native/exports.txt"
           grep -R -n -E "class m |class s |GLSurfaceView|libmglnative|weather_android|WeatherData|RealTimeData|ActivityWeatherMain" "$RUNNER_TEMP/miui-decompiled/source" > "$RUNNER_TEMP/miui-decompiled/important-hits.txt" || true
           du -sh "$RUNNER_TEMP/miui-decompiled/source"
+      - name: Decode original manifest and Android resources
+        run: |
+          curl -L --fail --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          java -jar "$RUNNER_TEMP/apktool.jar" d -f -s "$RUNNER_TEMP/MIUIWeatherGlobal.apk" -o "$RUNNER_TEMP/miui-decompiled/apktool"
+          mkdir -p "$RUNNER_TEMP/miui-decompiled/apk-metadata"
+          cp "$RUNNER_TEMP/miui-decompiled/apktool/AndroidManifest.xml" "$RUNNER_TEMP/miui-decompiled/apk-metadata/AndroidManifest.xml"
+          cp "$RUNNER_TEMP/miui-decompiled/apktool/apktool.yml" "$RUNNER_TEMP/miui-decompiled/apk-metadata/apktool.yml"
+          find "$RUNNER_TEMP/miui-decompiled/apktool/res" -maxdepth 2 -type d | sort > "$RUNNER_TEMP/miui-decompiled/apk-metadata/resource-directories.txt"
+          grep -R -n -E "gl_majestic_view|activity_main|majestic|weather_android|Mgl" "$RUNNER_TEMP/miui-decompiled/apktool/res" > "$RUNNER_TEMP/miui-decompiled/apk-metadata/resource-hits.txt" || true
       - uses: actions/upload-artifact@v4
         with:
           name: miui-jadx-decompiled
