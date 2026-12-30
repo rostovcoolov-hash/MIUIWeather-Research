@@ -8,10 +8,8 @@ import dalvik.system.DexClassLoader
 import java.io.File
 
 /**
- * Bootstraps the original MIUI Weather DEX and MGL JNI layer.
- *
- * The importer must first place classes.dex in assets/miui-original and the
- * matching libmglnative.so in jniLibs/arm64-v8a.
+ * Experimental bootstrap for the original MIUI Weather DEX and MGL JNI layer.
+ * This does not recreate the original Activity or its complete Android resource environment.
  */
 object OriginalMglRuntime {
     data class LoadedEngine internal constructor(
@@ -24,18 +22,15 @@ object OriginalMglRuntime {
         fun resume() = invokeNoArgs("e")
         fun pause() = invokeNoArgs("a")
 
-        /** The original u2.s.C method accepts List<CityData>, not List<WeatherData>. */
         fun setCityData(data: List<Any>) {
             val method = delegate.javaClass.getDeclaredMethod("C", List::class.java)
             method.isAccessible = true
             method.invoke(delegate, data)
         }
 
-        /** cityIndex is the selected page index; u2.s.F converts it to a swipe direction. */
         fun selectCity(cityId: String, cityIndex: Int, animated: Boolean) {
             val method = delegate.javaClass.getDeclaredMethod(
-                "F",
-                String::class.java,
+                "F", String::class.java,
                 Int::class.javaPrimitiveType!!,
                 Boolean::class.javaPrimitiveType!!
             )
@@ -64,12 +59,32 @@ object OriginalMglRuntime {
 
         val appContext = context.applicationContext
         val engineDir = File(appContext.codeCacheDir, "miui-original").apply { mkdirs() }
-        val dexFile = File(engineDir, "classes.dex")
+        val sourceDex = File(engineDir, "classes-source.dex")
+        val dexFile = File(engineDir, "classes-readonly.dex")
 
+        // Android 14+ rejects dynamically loaded DEX files that remain writable.
+        // Copy to a dedicated file, flush it, then remove write permissions BEFORE loading.
         if (!dexFile.isFile || dexFile.length() == 0L) {
+            sourceDex.delete()
             appContext.assets.open("miui-original/classes.dex").use { input ->
-                dexFile.outputStream().use { output -> input.copyTo(output) }
+                sourceDex.outputStream().use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
             }
+            if (dexFile.exists() && !dexFile.delete()) {
+                throw IllegalStateException("Не удалось заменить DEX-файл")
+            }
+            if (!sourceDex.renameTo(dexFile)) {
+                sourceDex.copyTo(dexFile, overwrite = true)
+                sourceDex.delete()
+            }
+        }
+        if (!dexFile.setReadable(true, true) || !dexFile.setWritable(false, false)) {
+            throw IllegalStateException("Не удалось сделать classes.dex доступным только для чтения")
+        }
+        if (dexFile.canWrite()) {
+            throw IllegalStateException("classes.dex всё ещё доступен для записи")
         }
 
         val optimizedDir = File(engineDir, "optimized").apply { mkdirs() }
@@ -77,11 +92,9 @@ object OriginalMglRuntime {
             dexFile.absolutePath,
             optimizedDir.absolutePath,
             appContext.applicationInfo.nativeLibraryDir,
-            ClassLoader.getSystemClassLoader()
+            appContext.classLoader
         )
 
-        // JADX confirms the actual DEX field name is f5293j (not the decompiler's
-        // shortened comment label "j"). The original renderer calls WeatherApplication.i().
         val appClass = loader.loadClass("com.miui.weather2.WeatherApplication")
         val originalApp = appClass.getDeclaredConstructor().newInstance() as Context
         val singleton = appClass.getDeclaredField("f5293j").apply { isAccessible = true }
@@ -94,17 +107,13 @@ object OriginalMglRuntime {
 
         val nativeClass = loader.loadClass("miuix.mgl.MglNative")
         nativeClass.getMethod("init").invoke(null)
-        val version = nativeClass.getMethod("getVersion").invoke(null) as? String ?: "unknown"
+        val version = runCatching {
+            nativeClass.getMethod("getVersion").invoke(null) as? String
+        }.getOrNull() ?: "unknown"
 
-        // MglContext is created by the original u2.m renderer inside onSurfaceCreated,
-        // when GLSurfaceView has made its EGL context current.
         return LoadedEngine(loader, version, originalApp).also { cached = it }
     }
 
-    /**
-     * Build the exact object shape expected by u2.m.G(): CityData -> WeatherData
-     * -> RealTimeData. This is only a structural smoke-test payload, not live weather.
-     */
     fun createCityData(
         context: Context,
         cityId: String,
@@ -116,47 +125,35 @@ object OriginalMglRuntime {
         val loader = initialize(context).classLoader
         val realtimeClass = loader.loadClass("com.miui.weather2.structures.RealTimeData")
         val realtime = realtimeClass.getDeclaredConstructor().newInstance()
-        realtimeClass.getMethod("setWeatherType", String::class.java)
-            .invoke(realtime, weatherTypeCode)
-        realtimeClass.getMethod("setTemperature", String::class.java)
-            .invoke(realtime, temperature)
-        realtimeClass.getMethod("setHumidity", String::class.java)
-            .invoke(realtime, humidity)
+        realtimeClass.getMethod("setWeatherType", String::class.java).invoke(realtime, weatherTypeCode)
+        realtimeClass.getMethod("setTemperature", String::class.java).invoke(realtime, temperature)
+        realtimeClass.getMethod("setHumidity", String::class.java).invoke(realtime, humidity)
 
         val weatherClass = loader.loadClass("com.miui.weather2.structures.WeatherData")
         val weather = weatherClass.getDeclaredConstructor().newInstance()
         weatherClass.getMethod("setRealTime", realtimeClass).invoke(weather, realtime)
-        weatherClass.getDeclaredField("mCityId").apply { isAccessible = true }
-            .set(weather, cityId)
+        weatherClass.getDeclaredField("mCityId").apply { isAccessible = true }.set(weather, cityId)
 
         val cityClass = loader.loadClass("com.miui.weather2.structures.CityData")
         val city = cityClass.getDeclaredConstructor().newInstance()
         cityClass.getMethod("setCityId", String::class.java).invoke(city, cityId)
         cityClass.getMethod("setName", String::class.java).invoke(city, cityName)
-        cityClass.getMethod("setPosition", Int::class.javaPrimitiveType!!)
-            .invoke(city, 0)
+        cityClass.getMethod("setPosition", Int::class.javaPrimitiveType!!).invoke(city, 0)
         cityClass.getMethod("setWeatherData", weatherClass).invoke(city, weather)
         return city
     }
 
-    /** Create the GL surface with MIUI's package identity but host resources. */
     fun createSurface(context: Context): GLSurfaceView {
         val engine = initialize(context)
-        val wrapped = OriginalPackageContext(
-            context,
-            engine.originalApplication,
-            engine.classLoader
-        )
+        val wrapped = OriginalPackageContext(context, engine.originalApplication, engine.classLoader)
         return GLSurfaceView(wrapped)
     }
 
-    /** Attach the original u2.s bridge; its constructor installs u2.m as renderer. */
     fun attachRenderer(surface: GLSurfaceView, overlay: View): SurfaceBridge {
         val engine = initialize(surface.context)
         val bridgeClass = engine.classLoader.loadClass("u2.s")
         val constructor = bridgeClass.getDeclaredConstructor(
-            GLSurfaceView::class.java,
-            View::class.java
+            GLSurfaceView::class.java, View::class.java
         ).apply { isAccessible = true }
         return SurfaceBridge(constructor.newInstance(surface, overlay))
     }
