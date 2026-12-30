@@ -309,7 +309,7 @@ jobs:
               raise SystemExit("Weather HTTP diagnostic already exists")
           lines = method.splitlines()
           locals_lines = [line.strip() for line in lines if line.strip().startswith(".locals ")]
-          if locals_lines != [".locals 13"]:
+          if len(locals_lines) != 1 or int(locals_lines[0].split()[1]) < 9:
               raise SystemExit(f"Unexpected register layout: {locals_lines!r}")
           target = "invoke-virtual {p1}, Lz8/e0;->L()Ljava/lang/String;"
           indexes = [i for i, line in enumerate(lines) if line.strip() == target]
@@ -322,23 +322,20 @@ jobs:
           if j >= len(lines) or lines[j].strip() != "move-result-object p1":
               raise SystemExit("Response extraction result register differs; refusing unsafe patch")
           injection = [
-              "    const-string v9, \"MIUI_WEATHER_HTTP_DIAGNOSTIC code=\"",
-              "    new-instance v10, Ljava/lang/StringBuilder;",
-              "    invoke-direct {v10}, Ljava/lang/StringBuilder;-><init>()V",
-              "    const-string v11, \"MIUI_WEATHER_HTTP_DIAGNOSTIC code=\"",
-              "    invoke-virtual {v10, v11}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;",
-              "    invoke-virtual {v10, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;",
-              "    invoke-virtual {v10}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;",
-              "    move-result-object v10",
-              "    invoke-static {v0, v10}, Lo2/c;->a(Ljava/lang/String;Ljava/lang/String;)V",
+              '    new-instance v7, Ljava/lang/StringBuilder;',
+              '    invoke-direct {v7}, Ljava/lang/StringBuilder;-><init>()V',
+              '    const-string v8, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="',
+              '    invoke-virtual {v7, v8}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+              '    invoke-virtual {v7, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;',
+              '    invoke-virtual {v7}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;',
+              '    move-result-object v7',
+              '    invoke-static {v0, v7}, Lo2/c;->a(Ljava/lang/String;Ljava/lang/String;)V',
           ]
-          # The first const-string is deliberately omitted from the final injection; v9 is unused.
-          injection = injection[1:]
           lines[j+1:j+1] = injection
           patched = "\n".join(lines)
           source = source[:start] + patched + source[end:]
           p.write_text(source, encoding="utf-8")
-          print("Added Xiaomi weather HTTP status logging (status code only).")
+          print("Added Xiaomi weather HTTP status logging using existing local registers.")
           PY
 
       - name: Build, align, sign, and verify standalone APK
