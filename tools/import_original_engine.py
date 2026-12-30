@@ -112,6 +112,7 @@ def main() -> int:
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Imported {len(manifest)} files including {raw_map['count']} original raw resource mappings.")
     print(f"Native library: {DEST_JNI / 'libmglnative.so'}")
+    print(f"Original DEX: {DEST_ASSETS / 'classes.dex'}")
     print(f"Raw Android resources: {DEST_RAW}")
     print(f"Stable AAPT2 IDs: {STABLE_IDS}")
     print(f"Resource ID map: {raw_out}")
