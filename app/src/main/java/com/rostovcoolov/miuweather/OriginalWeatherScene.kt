@@ -73,7 +73,7 @@ fun OriginalWeatherScene(
                 bridge.selectCity(cityId, weatherTypeCode.toIntOrNull() ?: 0, true)
                 bridgeState.value = bridge
                 container
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 errorState.value = error.message ?: error.javaClass.simpleName
                 FrameLayout(viewContext)
             }
@@ -89,8 +89,12 @@ fun OriginalWeatherScene(
                 Lifecycle.Event.ON_DESTROY -> bridge?.release()
                 else -> Unit
             }
+            Unit
         }
         lifecycleOwner?.lifecycle?.addObserver(observer)
+        if (lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
+            bridge?.resume()
+        }
         onDispose {
             lifecycleOwner?.lifecycle?.removeObserver(observer)
             bridge?.release()
