@@ -1,0 +1,30 @@
+name: Export MIUI Weather bugreport for analysis
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download private Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/bugreport
+          gh release download Bugreport \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern "bugreport-degas_tr-AP3A.240905.015.A2-2026-12-30-18-40-38.txt" \
+            --dir /tmp/bugreport
+          test -s /tmp/bugreport/bugreport-degas_tr-AP3A.240905.015.A2-2026-12-30-18-40-38.txt
+          sha256sum /tmp/bugreport/*.txt
+      - name: Upload report as short-lived workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: miui-weather-bugreport-transfer
+          path: /tmp/bugreport/*.txt
+          retention-days: 1
