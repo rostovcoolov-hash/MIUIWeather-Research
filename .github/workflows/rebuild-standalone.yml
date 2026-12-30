@@ -311,37 +311,37 @@ jobs:
           if ".locals 13" not in method:
               raise SystemExit("Could not expand local registers")
           marker = """    invoke-virtual {p1}, Lz8/e0;->L()Ljava/lang/String;
-    move-result-object p1
-"""
+              move-result-object p1
+          """
           diagnostic = marker + """
-    const-string v9, "weather"
-    invoke-virtual {p2, v9}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-    move-result v9
-    if-eqz v9, :miui_weather_diag_done
-    new-instance v9, Ljava/lang/StringBuilder;
-    invoke-direct {v9}, Ljava/lang/StringBuilder;-><init>()V
-    const-string v10, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="
-    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-    const-string v10, " body="
-    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {p1}, Ljava/lang/String;->length()I
-    move-result v11
-    const/16 v12, 0x78
-    invoke-static {v11, v12}, Ljava/lang/Math;->min(II)I
-    move-result v11
-    const/4 v12, 0x0
-    invoke-virtual {p1, v12, v11}, Ljava/lang/String;->substring(II)Ljava/lang/String;
-    move-result-object v10
-    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    invoke-virtual {v9}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-    move-result-object v9
-    const/4 v10, 0x1
-    invoke-static {p0, v9, v10}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
-    move-result-object v9
-    invoke-virtual {v9}, Landroid/widget/Toast;->show()V
-    :miui_weather_diag_done
-"""
+              const-string v9, "weather"
+              invoke-virtual {p2, v9}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+              move-result v9
+              if-eqz v9, :miui_weather_diag_done
+              new-instance v9, Ljava/lang/StringBuilder;
+              invoke-direct {v9}, Ljava/lang/StringBuilder;-><init>()V
+              const-string v10, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="
+              invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+              invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+              const-string v10, " body="
+              invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+              invoke-virtual {p1}, Ljava/lang/String;->length()I
+              move-result v11
+              const/16 v12, 0x78
+              invoke-static {v11, v12}, Ljava/lang/Math;->min(II)I
+              move-result v11
+              const/4 v12, 0x0
+              invoke-virtual {p1, v12, v11}, Ljava/lang/String;->substring(II)Ljava/lang/String;
+              move-result-object v10
+              invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+              invoke-virtual {v9}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+              move-result-object v9
+              const/4 v10, 0x1
+              invoke-static {p0, v9, v10}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+              move-result-object v9
+              invoke-virtual {v9}, Landroid/widget/Toast;->show()V
+              :miui_weather_diag_done
+          """
           if method.count(marker) != 1:
               raise SystemExit("Could not find unique response-body insertion point")
           method = method.replace(marker, diagnostic, 1)
