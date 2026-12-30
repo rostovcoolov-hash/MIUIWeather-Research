@@ -20,37 +20,50 @@ jobs:
           sha256sum "${RUNNER_TEMP}/miui-source/base.zip" | tee "${RUNNER_TEMP}/miui-source/archive-sha256.txt"
       - name: Inspect archive and locate original APK
         id: inspect
+        env:
+          SOURCE_ZIP: ${{ runner.temp }}/miui-source/base.zip
+          OUT_DIR: ${{ runner.temp }}/miui-unpacked
         run: |
-          mkdir -p "${RUNNER_TEMP}/miui-unpacked"
+          mkdir -p "$OUT_DIR"
           python3 - <<'PY'
-          import json, zipfile
+          import json, os, shutil, zipfile
           from pathlib import Path
-          src = Path("${RUNNER_TEMP}/miui-source/base.zip")
-          out = Path("${RUNNER_TEMP}/miui-unpacked")
+          src = Path(os.environ["SOURCE_ZIP"])
+          out = Path(os.environ["OUT_DIR"])
           with zipfile.ZipFile(src) as z:
               names = z.namelist()
               (out / "archive-contents.txt").write_text("\\n".join(names) + "\\n")
               apks = [n for n in names if n.lower().endswith(".apk")]
+              is_apk_archive = "classes.dex" in names and any(
+                  n.endswith("lib/arm64-v8a/libmglnative.so") for n in names
+              )
               (out / "inspection.json").write_text(json.dumps({
                   "archive": src.name,
                   "entries": len(names),
                   "apk_entries": apks,
-                  "has_classes_dex": any(n.endswith("/classes.dex") or n == "classes.dex" for n in names),
+                  "archive_is_apk": is_apk_archive,
+                  "has_classes_dex": any(n.endswith("classes.dex") for n in names),
                   "has_mgl_arm64": any(n.endswith("lib/arm64-v8a/libmglnative.so") for n in names)
               }, indent=2))
-              for name in apks:
-                  target = out / Path(name).name
-                  target.write_bytes(z.read(name))
-                  print(f"Found APK: {target}")
+              if is_apk_archive:
+                  target = out / "MIUIWeatherGlobal.apk"
+                  shutil.copyfile(src, target)
+                  print(f"Release asset is itself an APK archive: {target}")
+              elif apks:
+                  target = out / Path(apks[0]).name
+                  target.write_bytes(z.read(apks[0]))
+                  print(f"Found nested APK: {target}")
+              else:
+                  target = None
+          if target:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write(f"apk_path={target}\\n")
+                  output.write("apk_found=true\\n")
+          else:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("apk_found=false\\n")
+              print("No APK found; archive inventory uploaded for diagnosis.")
           PY
-          APK="$(find "${RUNNER_TEMP}/miui-unpacked" -maxdepth 1 -type f -iname '*.apk' | head -n 1)"
-          if [ -n "$APK" ]; then
-            echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
-            echo "apk_found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "apk_found=false" >> "$GITHUB_OUTPUT"
-            echo "No nested .apk found. Archive inventory will be uploaded for diagnosis."
-          fi
       - name: Set up Java and Android SDK
         if: steps.inspect.outputs.apk_found == 'true'
         uses: actions/setup-java@v4
