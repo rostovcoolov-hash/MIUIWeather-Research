@@ -14,15 +14,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import java.lang.reflect.InvocationTargetException
 
 /**
  * Compose host for the original MIUI GLSurfaceView renderer.
  *
- * This host is experimental: successful compilation does not prove that the
- * original DEX bootstrap or weather model signatures work on a device.
- * Requires a completed tools/import_original_engine.py import. Until the
- * original DEX/native/resources are imported, this composable reports the
- * missing engine instead of crashing the rest of the app.
+ * Experimental: compilation does not prove that the original DEX bootstrap,
+ * scene resources, or native rendering work on a physical device.
  */
 @Composable
 fun OriginalWeatherScene(
@@ -64,19 +62,20 @@ fun OriginalWeatherScene(
                 )
 
                 val bridge = OriginalMglRuntime.attachRenderer(surface, overlay)
-                val sample = OriginalMglRuntime.createWeatherData(
+                val sample = OriginalMglRuntime.createCityData(
                     viewContext,
                     cityId,
                     weatherTypeCode,
                     temperature,
                     humidity
                 )
-                bridge.setWeatherData(listOf(sample))
-                bridge.selectCity(cityId, weatherTypeCode.toIntOrNull() ?: 0, true)
+                bridge.setCityData(listOf(sample))
+                bridge.selectCity(cityId, 0, true)
                 bridgeState.value = bridge
                 container
-            } catch (error: Exception) {
-                errorState.value = error.message ?: error.javaClass.simpleName
+            } catch (error: Throwable) {
+                val root = if (error is InvocationTargetException) error.targetException else error
+                errorState.value = root.message ?: root.javaClass.name
                 FrameLayout(viewContext)
             }
         }
