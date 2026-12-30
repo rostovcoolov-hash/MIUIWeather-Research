@@ -7,7 +7,7 @@ Source: `MIUIWeatherGlobal.apk`, Android resource table/archive entries. Inspect
 | Resource group | Count | Total stored size |
 |---|---:|---:|
 | GLSL / compute shaders | 69 | 159,684 bytes |
-| MGL ZSTC payloads | 68 | approximately 13 MB |
+| MGL ZSTC payloads | 68 | 12,313,583 bytes |
 | Weather config JSON files in assets | 2 | 251,935 bytes |
 
 Important: the renderer resources are primarily packaged under `res/`, not `assets/`. An importer that copies only `assets/` will omit the shader and ZSTC payloads.
@@ -23,7 +23,7 @@ The 69 shader files are stored under obfuscated resource filenames. Their source
 - Sun / solar corona / sky decoration: `gQ.glsl`, `0I.glsl`, `ww.glsl`, `Ip.glsl`.
 - Blur / texture composition / post-processing: `IK.glsl`, `ef.glsl`, `p5.glsl`, `sx.glsl`, `BS.glsl`, `mD.glsl`, `vR.glsl`.
 - Simple matrix, texture and geometry shaders make up the remaining files.
-- Four compute shaders are included among the 69 shader resources.
+- Seven compute shaders (`.comp`) are included among the 69 shader resources. Six shader files are zero-byte placeholders in the APK resource archive and should not be treated as executable shader source.
 
 The filenames are resource-table identifiers, not descriptive names. The classification above is inferred from shader source and uniform names; it is not a vendor-provided resource taxonomy.
 
