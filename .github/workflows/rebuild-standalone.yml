@@ -294,49 +294,51 @@ jobs:
           set -euo pipefail
           python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
           from pathlib import Path
-          import re, sys
+          import sys
 
           root = Path(sys.argv[1])
           matches = list(root.glob("smali*/com/miui/weather2/tools/ToolsNet.smali"))
           if len(matches) != 1:
               raise SystemExit(f"Expected one ToolsNet.smali, found {len(matches)}")
           p = matches[0]
-          s = p.read_text(encoding="utf-8")
-          start = s.index(".method public static getServerRequestText(")
-          end = s.index("\n.end method", start) + len("\n.end method")
-          method = s[start:end]
+          source = p.read_text(encoding="utf-8")
+          start = source.index(".method public static getServerRequestText(")
+          end = source.index("\n.end method", start) + len("\n.end method")
+          method = source[start:end]
           if "MIUI_WEATHER_HTTP_DIAGNOSTIC" in method:
               raise SystemExit("Weather HTTP diagnostic already exists")
-          if not re.search(r"^\\s*\\.locals\\s+13\\s*$", method, re.M):
-              raise SystemExit("Unexpected getServerRequestText register layout; refusing unsafe patch")
-          pattern = re.compile(
-              r"(?m)^(?P<indent>\\s*)invoke-virtual \\{p1\\}, Lz8/e0;->L\\(\\)Ljava/lang/String;\\s*\\n"
-              r"(?P=indent)move-result-object p1\\s*$"
-          )
-          found = list(pattern.finditer(method))
-          if len(found) != 1:
-              raise SystemExit(f"Expected one response-body extraction point, found {len(found)}")
-          m = found[0]
-          indent = m.group("indent")
-          diagnostic = (
-              "\\n" + indent + 'const-string v9, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="'
-              + "\\n" + indent + "invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;"
-          )
-          # Build the log message using the app's existing logging helper; no response body or secrets are exposed.
-          diagnostic = (
-              "\\n" + indent + "new-instance v9, Ljava/lang/StringBuilder;"
-              + "\\n" + indent + "invoke-direct {v9}, Ljava/lang/StringBuilder;-><init>()V"
-              + "\\n" + indent + 'const-string v10, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="'
-              + "\\n" + indent + "invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;"
-              + "\\n" + indent + "invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;"
-              + "\\n" + indent + "invoke-virtual {v9}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;"
-              + "\\n" + indent + "move-result-object v9"
-              + "\\n" + indent + "invoke-static {v0, v9}, Lo2/c;->a(Ljava/lang/String;Ljava/lang/String;)V"
-          )
-          method = method[:m.end()] + diagnostic + method[m.end():]
-          s = s[:start] + method + s[end:]
-          p.write_text(s, encoding="utf-8")
-          print("Added safe Xiaomi weather HTTP status logging (status code only).")
+          lines = method.splitlines()
+          locals_lines = [line.strip() for line in lines if line.strip().startswith(".locals ")]
+          if locals_lines != [".locals 13"]:
+              raise SystemExit(f"Unexpected register layout: {locals_lines!r}")
+          target = "invoke-virtual {p1}, Lz8/e0;->L()Ljava/lang/String;"
+          indexes = [i for i, line in enumerate(lines) if line.strip() == target]
+          if len(indexes) != 1:
+              raise SystemExit(f"Expected one response extraction call, found {len(indexes)}")
+          i = indexes[0]
+          j = i + 1
+          while j < len(lines) and not lines[j].strip():
+              j += 1
+          if j >= len(lines) or lines[j].strip() != "move-result-object p1":
+              raise SystemExit("Response extraction result register differs; refusing unsafe patch")
+          injection = [
+              "    const-string v9, \"MIUI_WEATHER_HTTP_DIAGNOSTIC code=\"",
+              "    new-instance v10, Ljava/lang/StringBuilder;",
+              "    invoke-direct {v10}, Ljava/lang/StringBuilder;-><init>()V",
+              "    const-string v11, \"MIUI_WEATHER_HTTP_DIAGNOSTIC code=\"",
+              "    invoke-virtual {v10, v11}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;",
+              "    invoke-virtual {v10, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;",
+              "    invoke-virtual {v10}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;",
+              "    move-result-object v10",
+              "    invoke-static {v0, v10}, Lo2/c;->a(Ljava/lang/String;Ljava/lang/String;)V",
+          ]
+          # The first const-string is deliberately omitted from the final injection; v9 is unused.
+          injection = injection[1:]
+          lines[j+1:j+1] = injection
+          patched = "\n".join(lines)
+          source = source[:start] + patched + source[end:]
+          p.write_text(source, encoding="utf-8")
+          print("Added Xiaomi weather HTTP status logging (status code only).")
           PY
 
       - name: Build, align, sign, and verify standalone APK
