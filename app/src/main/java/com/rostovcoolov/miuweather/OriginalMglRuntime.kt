@@ -83,9 +83,8 @@ object OriginalMglRuntime {
         nativeClass.getMethod("init").invoke(null)
         val version = nativeClass.getMethod("getVersion").invoke(null) as? String ?: "unknown"
 
-        // Force the first JNI context call now, rather than failing later on a GL thread.
-        val contextClass = loader.loadClass("miuix.mgl.MglContext")
-        contextClass.getMethod("getInstance").invoke(null)
+        // MglContext.getInstance() is intentionally deferred to u2.m's GL callbacks:
+        // EGL must be current before the native renderer context is created.
 
         return LoadedEngine(loader, version, originalApp).also { cached = it }
     }
