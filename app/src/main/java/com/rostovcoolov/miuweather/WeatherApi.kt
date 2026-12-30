@@ -94,7 +94,7 @@ object WeatherApi {
             val c = airJson.getJSONObject("current")
             AirQuality(c.optInt("us_aqi"), c.optDouble("pm2_5"))
         }.getOrNull()
-        WeatherBundle(place, current, hours, days, air)
+        return WeatherBundle(place, current, hours, days, air)
     }
 
     fun description(code: Int): String = when (code) {
