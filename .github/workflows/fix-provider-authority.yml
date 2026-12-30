@@ -137,24 +137,24 @@ jobs:
           xml = manifest.read_text(encoding="utf-8")
           activity = '<activity android:name="com.miui.weather2.DiagnosticsActivity" android:exported="true" android:label="Диагностика MIUI Weather" android:icon="@drawable/icon"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>'
           if "com.miui.weather2.DiagnosticsActivity" not in xml:
-              xml, count = re.subn(r'(<application\\b[^>]*>)', r'\\1' + activity, xml, count=1)
+              xml, count = re.subn(r'(<application\b[^>]*>)', r'\1' + activity, xml, count=1)
               if count != 1:
                   raise SystemExit("Could not add diagnostics activity to manifest")
               manifest.write_text(xml, encoding="utf-8")
           provider = root / "smali/com/miui/weather2/providers/WeatherProvider.smali"
           src = provider.read_text(encoding="utf-8")
           methods = {
-              "delete": r"\\.method public delete\\(",
-              "insert": r"\\.method public insert\\(",
-              "onCreate": r"\\.method public onCreate\\(\\)Z",
-              "query": r"\\.method public query\\(",
-              "update": r"\\.method public update\\("
+              "delete": r"\.method public delete\(",
+              "insert": r"\.method public insert\(",
+              "onCreate": r"\.method public onCreate\(\)Z",
+              "query": r"\.method public query\(",
+              "update": r"\.method public update\("
           }
           for name, pattern in methods.items():
-              match = re.search(pattern + r"[\\s\\S]*?^    \\.locals \\d+\\n", src, re.M)
+              match = re.search(pattern + r"[\s\S]*?^    \.locals \d+\n", src, re.M)
               if not match:
                   raise SystemExit(f"Could not locate provider method {name}")
-              marker = f'    const-string v0, "WeatherDiag"\\n    const-string v1, "provider.{name}"\\n    invoke-static {{v0, v1}}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I\\n'
+              marker = f'    const-string v0, "WeatherDiag"\n    const-string v1, "provider.{name}"\n    invoke-static {{v0, v1}}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I\n'
               if marker.strip() not in src:
                   src = src[:match.end()] + marker + src[match.end():]
           provider.write_text(src, encoding="utf-8")
