@@ -100,6 +100,32 @@ object OriginalMglRuntime {
         return LoadedEngine(loader, version, originalApp).also { cached = it }
     }
 
+    /** Create a minimal original WeatherData model for a first renderer smoke test. */
+    fun createWeatherData(
+        context: Context,
+        cityId: String,
+        weatherTypeCode: String = "0",
+        temperature: String = "22",
+        humidity: String = "55"
+    ): Any {
+        val loader = initialize(context).classLoader
+        val realtimeClass = loader.loadClass("com.miui.weather2.structures.RealTimeData")
+        val realtime = realtimeClass.getDeclaredConstructor().newInstance()
+        realtimeClass.getMethod("setWeatherType", String::class.java)
+            .invoke(realtime, weatherTypeCode)
+        realtimeClass.getMethod("setTemperature", String::class.java)
+            .invoke(realtime, temperature)
+        realtimeClass.getMethod("setHumidity", String::class.java)
+            .invoke(realtime, humidity)
+
+        val weatherClass = loader.loadClass("com.miui.weather2.structures.WeatherData")
+        val weather = weatherClass.getDeclaredConstructor().newInstance()
+        weatherClass.getMethod("setRealTime", realtimeClass).invoke(weather, realtime)
+        weatherClass.getDeclaredField("mCityId").apply { isAccessible = true }
+            .set(weather, cityId)
+        return weather
+    }
+
     /** Create the GL surface with MIUI's package identity but host resources. */
     fun createSurface(context: Context): GLSurfaceView {
         val engine = initialize(context)
