@@ -109,6 +109,49 @@ jobs:
           print("Verified six SQL table references now target the existing 'weather' table; URI authorities remain unchanged.")
           PY
 
+      - name: Allow the standalone app to read its own weather provider
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import re, sys
+          root = Path(sys.argv[1])
+          matches = list(root.glob("smali*/com/miui/weather2/tools/z0.smali"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one z0.smali, found {len(matches)}")
+          p = matches[0]
+          src = p.read_text(encoding="utf-8")
+          start = src.index(".method public static b0(Landroid/content/Context;Ljava/lang/String;)Z")
+          end = src.index(".end method", start)
+          method = src[start:end]
+          needle = "    if-nez v0, :cond_3\n"
+          patch = """    if-nez v0, :cond_3
+
+              # Permit the provider's own standalone package to read its data.
+              invoke-virtual {p0}, Landroid/content/Context;->getPackageName()Ljava/lang/String;
+              move-result-object v0
+              invoke-static {v0, p1}, Landroid/text/TextUtils;->equals(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Z
+              move-result v0
+              if-eqz v0, :cond_4
+              const/4 v4, 0x1
+              const-string v0, "WeatherDiag"
+              const-string v1, "provider.access.self_allowed"
+              invoke-static {v0, v1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+              return v4
+          :cond_4
+          """
+          if "provider.access.self_allowed" not in method:
+              if method.count(needle) != 1:
+                  raise SystemExit("Could not locate provider access gate")
+              method = method.replace(needle, patch, 1)
+              src = src[:start] + method + src[end:]
+              p.write_text(src, encoding="utf-8")
+          verify = p.read_text(encoding="utf-8")
+          if "provider.access.self_allowed" not in verify:
+              raise SystemExit("Self-access patch verification failed")
+          print("Verified: standalone package may read its own provider; other packages still use the original allowlist.")
+          PY
+
       - name: Set up Java and Android build tools
         uses: actions/setup-java@v4
         with:
@@ -137,7 +180,7 @@ jobs:
           root = Path(sys.argv[1])
           manifest = root / "AndroidManifest.xml"
           xml = manifest.read_text(encoding="utf-8")
-          activity = '<activity android:name="com.miui.weather2.DiagnosticsActivity" android:exported="true" android:label="Диагностика MIUI Weather" android:icon="@drawable/icon"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>'
+          activity = '<activity android:name="com.miui.weather2.DiagnosticsActivity" android:exported="true" android:taskAffinity="com.rostovcoolov.miuweather.original.diagnostics" android:label="Диагностика MIUI Weather" android:icon="@drawable/icon"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>'
           if "com.miui.weather2.DiagnosticsActivity" not in xml:
               xml, count = re.subn(r'(<application\b[^>]*>)', r'\1' + activity, xml, count=1)
               if count != 1:
@@ -190,5 +233,6 @@ jobs:
             dist/badging.txt
             ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/tools/i1.smali
             ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/providers/WeatherProvider.smali
+            ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/tools/z0.smali
           if-no-files-found: error
           retention-days: 14
