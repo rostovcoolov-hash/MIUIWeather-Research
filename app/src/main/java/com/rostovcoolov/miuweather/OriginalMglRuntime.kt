@@ -30,6 +30,17 @@ object OriginalMglRuntime {
             method.invoke(delegate, data)
         }
 
+        fun selectCity(cityId: String, weatherType: Int, animated: Boolean) {
+            val method = delegate.javaClass.getDeclaredMethod(
+                "F",
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType
+            )
+            method.isAccessible = true
+            method.invoke(delegate, cityId, weatherType, animated)
+        }
+
         fun release() {
             runCatching { invokeNoArgs("D") }
             runCatching { pause() }
