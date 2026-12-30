@@ -92,8 +92,8 @@ def main() -> int:
         for item in raw_map["resources"]
     ]
     STABLE_IDS.write_text(
-        "# Original MIUI Weather raw resource IDs from resources.arsc.\\n"
-        + "\\n".join(stable_lines) + "\\n",
+        "# Original MIUI Weather raw resource IDs from resources.arsc.\n"
+        + "\n".join(stable_lines) + "\n",
         encoding="utf-8",
     )
 
