@@ -134,7 +134,7 @@ fun WeatherGoldScreen() {
                             Text("${w.place.name} · ${w.place.country}", color = GoldLight, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                             Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru"))).replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 13.sp)
                             Spacer(Modifier.height(12.dp))
-                            Icon(if (w.current.isDay) Icons.Default.WbSunny else Icons.Default.NightsStay, null, tint = GoldLight, modifier = Modifier.size(68.dp))
+                            WeatherScene(weatherCode = w.current.code, isDay = w.current.isDay, modifier = Modifier.fillMaxWidth().height(190.dp))
                             Text("${w.current.temperature.toInt()}°", color = White, fontSize = 70.sp, fontWeight = FontWeight.Light)
                             Text(WeatherApi.description(w.current.code), color = GoldLight, fontSize = 19.sp)
                             Text("Ощущается как ${w.current.feelsLike.toInt()}°", color = Muted, fontSize = 13.sp)
