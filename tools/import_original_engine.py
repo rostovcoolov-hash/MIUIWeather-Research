@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Import the original MIUI Weather engine payload from a user-owned APK.
+"""Import original MIUI Weather MGL assets with their R.raw ID mapping.
 
 Usage:
   python tools/import_original_engine.py /path/to/MIUIWeatherGlobal.apk
 
-Copies the original MGL native library into Android jniLibs and the original
-weather configs, fonts, shader sources, and .zstc files into app assets.
-It deliberately does not decompile or modify the source APK.
+Copies the native library, weather configs/fonts, and all 139 original raw
+resources under descriptive names. It does not decompile or patch the APK.
 """
 from __future__ import annotations
 import hashlib
@@ -15,13 +14,18 @@ import sys
 import zipfile
 from pathlib import Path
 
+from extract_raw_resource_map import extract as extract_raw_resource_map
+
 ROOT = Path(__file__).resolve().parents[1]
 DEST_ASSETS = ROOT / "app/src/main/assets/miui-original"
+DEST_RAW = DEST_ASSETS / "raw"
 DEST_JNI = ROOT / "app/src/main/jniLibs/arm64-v8a"
 NATIVE = "lib/arm64-v8a/libmglnative.so"
 
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
 
 def main() -> int:
     if len(sys.argv) != 2:
@@ -37,20 +41,19 @@ def main() -> int:
         names = set(z.namelist())
         if NATIVE not in names:
             raise SystemExit(f"Missing expected ARM64 MGL library: {NATIVE}")
+
         selected = [
             n for n in z.namelist()
             if n == NATIVE
             or (n.startswith("assets/config/") and n.endswith(".json"))
             or n.startswith("assets/fonts/")
-            or (n.startswith("res/") and n.lower().endswith((".glsl", ".comp", ".zstc")))
         ]
         for name in selected:
             data = z.read(name)
             if name == NATIVE:
                 target = DEST_JNI / "libmglnative.so"
             else:
-                relative = name.removeprefix("assets/").removeprefix("res/")
-                target = DEST_ASSETS / relative
+                target = DEST_ASSETS / name.removeprefix("assets/")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             manifest.append({
@@ -60,19 +63,49 @@ def main() -> int:
                 "sha256": sha256(data),
             })
 
+        raw_map = extract_raw_resource_map(apk)
+        for item in raw_map["resources"]:
+            source = item.get("apk_path")
+            if not source or source not in names:
+                continue
+            data = z.read(source)
+            suffix = Path(source).suffix
+            target = DEST_RAW / f"{item['resource_name']}{suffix}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            item["project_path"] = str(target.relative_to(ROOT))
+            item["size"] = len(data)
+            item["sha256"] = sha256(data)
+            manifest.append({
+                "apk_path": source,
+                "resource_id": item["resource_id"],
+                "resource_name": item["resource_name"],
+                "project_path": str(target.relative_to(ROOT)),
+                "size": len(data),
+                "sha256": item["sha256"],
+            })
+
+    raw_out = DEST_ASSETS / "raw-resource-map.json"
+    raw_out.parent.mkdir(parents=True, exist_ok=True)
+    raw_out.write_text(json.dumps(raw_map, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     report = {
         "source_apk": apk.name,
         "source_sha256": sha256(apk.read_bytes()),
         "files": manifest,
+        "raw_resource_count": raw_map["count"],
+        "raw_resource_map": str(raw_out.relative_to(ROOT)),
     }
     out = DEST_ASSETS / "IMPORT-MANIFEST.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Imported {len(manifest)} original engine files.")
+    print(f"Imported {len(manifest)} files including {raw_map['count']} original raw resource mappings.")
     print(f"Native library: {DEST_JNI / 'libmglnative.so'}")
-    print(f"Assets: {DEST_ASSETS}")
-    print("Note: importing assets does not yet wire the original MajesticGL renderer.")
+    print(f"Raw resources: {DEST_RAW}")
+    print(f"Resource ID map: {raw_out}")
+    print("Note: this preserves original IDs/names as metadata; it does not yet wire the original renderer.")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
