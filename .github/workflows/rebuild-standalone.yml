@@ -289,6 +289,67 @@ jobs:
           print(f"Wrote locale diagnostics ({hits} context lines) to {out}")
           PY
 
+      - name: Add temporary on-screen diagnostics for Xiaomi weather responses
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          matches = list(root.glob("smali*/com/miui/weather2/tools/ToolsNet.smali"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one ToolsNet.smali, found {len(matches)}")
+          p = matches[0]
+          s = p.read_text(encoding="utf-8")
+          start = s.index(".method public static getServerRequestText(")
+          end = s.index("\n.end method", start) + len("\n.end method")
+          method = s[start:end]
+          if "MIUI_WEATHER_HTTP_DIAGNOSTIC" in method:
+              raise SystemExit("Weather response diagnostic already exists")
+          method, n = method.replace("    .locals 9\n", "    .locals 13\n", 1), 1
+          if ".locals 13" not in method:
+              raise SystemExit("Could not expand local registers")
+          marker = """    invoke-virtual {p1}, Lz8/e0;->L()Ljava/lang/String;
+    move-result-object p1
+"""
+          diagnostic = marker + """
+    const-string v9, "weather"
+    invoke-virtual {p2, v9}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v9
+    if-eqz v9, :miui_weather_diag_done
+    new-instance v9, Ljava/lang/StringBuilder;
+    invoke-direct {v9}, Ljava/lang/StringBuilder;-><init>()V
+    const-string v10, "MIUI_WEATHER_HTTP_DIAGNOSTIC code="
+    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v10, " body="
+    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {p1}, Ljava/lang/String;->length()I
+    move-result v11
+    const/16 v12, 0x78
+    invoke-static {v11, v12}, Ljava/lang/Math;->min(II)I
+    move-result v11
+    const/4 v12, 0x0
+    invoke-virtual {p1, v12, v11}, Ljava/lang/String;->substring(II)Ljava/lang/String;
+    move-result-object v10
+    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v9}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v9
+    const/4 v10, 0x1
+    invoke-static {p0, v9, v10}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+    move-result-object v9
+    invoke-virtual {v9}, Landroid/widget/Toast;->show()V
+    :miui_weather_diag_done
+"""
+          if method.count(marker) != 1:
+              raise SystemExit("Could not find unique response-body insertion point")
+          method = method.replace(marker, diagnostic, 1)
+          s = s[:start] + method + s[end:]
+          p.write_text(s, encoding="utf-8")
+          print("Added a temporary Toast showing the weather HTTP status and first 120 response characters.")
+          PY
+
       - name: Build, align, sign, and verify standalone APK
         run: |
           set -euxo pipefail
