@@ -51,6 +51,7 @@ fun WeatherGoldScreen() {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showSearch by remember { mutableStateOf(false) }
+    var showOriginalRenderer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun loadPlace(place: Place) {
@@ -134,7 +135,28 @@ fun WeatherGoldScreen() {
                             Text("${w.place.name} · ${w.place.country}", color = GoldLight, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                             Text(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru"))).replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 13.sp)
                             Spacer(Modifier.height(12.dp))
-                            WeatherScene(weatherCode = w.current.code, isDay = w.current.isDay, modifier = Modifier.fillMaxWidth().height(190.dp))
+                            TextButton(onClick = { showOriginalRenderer = !showOriginalRenderer }) {
+                                Text(
+                                    if (showOriginalRenderer) "Вернуться к текущему экрану" else "Проверить оригинальный движок MIUI",
+                                    color = GoldLight
+                                )
+                            }
+                            if (showOriginalRenderer) {
+                                // The recovered renderer expects MIUI weather codes, not Open-Meteo WMO codes.
+                                OriginalWeatherScene(
+                                    cityId = "101010100",
+                                    weatherTypeCode = "0",
+                                    temperature = w.current.temperature.toInt().toString(),
+                                    humidity = w.current.humidity.toString(),
+                                    modifier = Modifier.fillMaxWidth().height(190.dp)
+                                )
+                            } else {
+                                WeatherScene(
+                                    weatherCode = w.current.code,
+                                    isDay = w.current.isDay,
+                                    modifier = Modifier.fillMaxWidth().height(190.dp)
+                                )
+                            }
                             Text("${w.current.temperature.toInt()}°", color = White, fontSize = 70.sp, fontWeight = FontWeight.Light)
                             Text(WeatherApi.description(w.current.code), color = GoldLight, fontSize = 19.sp)
                             Text("Ощущается как ${w.current.feelsLike.toInt()}°", color = Muted, fontSize = 13.sp)
