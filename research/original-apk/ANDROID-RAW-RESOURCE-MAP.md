@@ -73,7 +73,7 @@ This is a recovered mapping of the original `com.miui.weather2.R.raw` resource I
 | `0x7f10003b` | `fbm` | `res/TQ.zstc` |
 | `0x7f10003c` | `fog_fragment_shader` | `res/T_.glsl` |
 | `0x7f10003d` | `frost` | `res/Dc.glsl` |
-| `0x7f10003e` | `frost3` | `res/DL.gsl` |
+| `0x7f10003e` | `frost3` | `res/DL.glsl` |
 | `0x7f10003f` | `galaxy` | `res/ww.glsl` |
 | `0x7f100040` | `gaussianblur_fragment_shader` | `res/IK.glsl` |
 | `0x7f100041` | `gradient_frag` | `res/FE.glsl` |
