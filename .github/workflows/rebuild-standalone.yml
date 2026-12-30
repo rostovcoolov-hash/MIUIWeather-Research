@@ -343,11 +343,13 @@ jobs:
               :miui_weather_diag_done
           """
           if method.count(marker) != 1:
-              raise SystemExit("Could not find unique response-body insertion point")
+              print("=== ACTUAL getServerRequestText METHOD ===")
+              print(method)
+              raise SystemExit("Diagnostic insertion marker mismatch; method dumped above for exact inspection")
           method = method.replace(marker, diagnostic, 1)
           s = s[:start] + method + s[end:]
           p.write_text(s, encoding="utf-8")
-          print("Added a temporary Toast showing the weather HTTP status and first 120 response characters.")
+          print("Added temporary weather response diagnostics.")
           PY
 
       - name: Build, align, sign, and verify standalone APK
