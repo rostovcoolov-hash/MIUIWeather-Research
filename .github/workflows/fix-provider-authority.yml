@@ -47,17 +47,17 @@ jobs:
               raise SystemExit(f"Expected one applyBatch call in i1.smali, found {source.count(call)}")
 
           pattern = re.compile(
-              r'(const-string(?:/jumbo)?\\s+p1,\\s*)"weather"'
-              r'(?=\\s*\\n\\s*invoke-virtual\\s+\\{p0,\\s*p1,\\s*v1\\},\\s*'
+              r'(const-string(?:/jumbo)?\s+p1,\s*)"weather"'
+              r'(?=\s*\n\s*invoke-virtual\s+\{p0,\s*p1,\s*v1\},\s*'
               + re.escape(call) + r')'
           )
-          patched, count = pattern.subn(r'\\1"miuiweather_research"', source)
+          patched, count = pattern.subn(r'\1"miuiweather_research"', source)
           if count != 1:
               raise SystemExit(f"Expected to patch exactly one applyBatch authority, patched {count}")
 
           p.write_text(patched, encoding="utf-8")
           check = p.read_text(encoding="utf-8")
-          if 'const-string p1, "miuiweather_research"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
+          if 'const-string p1, "miuiweather_research"\n\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
               raise SystemExit("Patched applyBatch authority was not verified")
 
           manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
@@ -83,14 +83,14 @@ jobs:
           # The database helper creates the forecast table as "weather".
           # These six provider constants are SQL table arguments, not URI authorities.
           patterns = [
-              (r'(const-string v0, )"miuiweather_research"(\\n\\s*\\.line 2\\n\\s*invoke-virtual \\{v2, v0\\}, Landroid/database/sqlite/SQLiteQueryBuilder;->setTables)', 3),
-              (r'(const-string v0, )"miuiweather_research"(\\n\\s*\\.line 3\\n\\s*invoke-direct \\{p0, p1, v0, p2, p3\\}, Lcom/miui/weather2/providers/WeatherProvider;->d\\()', 1),
-              (r'(const-string v2, )"miuiweather_research"(\\n\\s*move-object/from16 v0, p0\\n\\s*move-object/from16 v4, p2\\n\\s*\\.line 3\\n\\s*invoke-direct/range \\{v0 \.\\. v5\\}, Lcom/miui/weather2/providers/WeatherProvider;->q\\()', 1),
-              (r'(const-string v3, )"miuiweather_research"(\\n\\s*const/4 v12, 0x0\\n\\s*if-eq v0, v11, :cond_a)', 1),
+              (r'(const-string v0, )"miuiweather_research"(\n\s*\.line 2\n\s*invoke-virtual \{v2, v0\}, Landroid/database/sqlite/SQLiteQueryBuilder;->setTables)', 3),
+              (r'(const-string v0, )"miuiweather_research"(\n\s*\.line 3\n\s*invoke-direct \{p0, p1, v0, p2, p3\}, Lcom/miui/weather2/providers/WeatherProvider;->d\()', 1),
+              (r'(const-string v2, )"miuiweather_research"(\n\s*move-object/from16 v0, p0\n\s*move-object/from16 v4, p2\n\s*\.line 3\n\s*invoke-direct/range \{v0 \.\. v5\}, Lcom/miui/weather2/providers/WeatherProvider;->q\()', 1),
+              (r'(const-string v3, )"miuiweather_research"(\n\s*const/4 v12, 0x0\n\s*if-eq v0, v11, :cond_a)', 1),
           ]
           total = 0
           for pattern, expected in patterns:
-              source, count = re.subn(pattern, r'\\1"weather"\\2', source)
+              source, count = re.subn(pattern, r'\1"weather"\2', source)
               if count != expected:
                   raise SystemExit(f"Expected {expected} SQL table replacement(s), got {count} for {pattern}")
               total += count
