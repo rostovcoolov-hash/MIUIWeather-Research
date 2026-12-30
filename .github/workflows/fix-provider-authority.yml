@@ -1,0 +1,109 @@
+name: Fix standalone MIUI Weather provider authority
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/fix-provider-authority.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the previously patched standalone project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/project"
+          gh api -H "Accept: application/vnd.github+json" \
+            "/repos/$GITHUB_REPOSITORY/actions/artifacts/18256675886/zip" \
+            > "$RUNNER_TEMP/project/decoded.zip"
+          unzip -q "$RUNNER_TEMP/project/decoded.zip" -d "$RUNNER_TEMP/miui-standalone"
+          test -s "$RUNNER_TEMP/miui-standalone/AndroidManifest.xml"
+          test -s "$RUNNER_TEMP/miui-standalone/smali/com/miui/weather2/tools/i1.smali"
+
+      - name: Patch ContentResolver applyBatch authority
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          root = Path(sys.argv[1])
+          matches = list(root.glob("smali*/com/miui/weather2/tools/i1.smali"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one i1.smali, found {len(matches)}")
+          p = matches[0]
+          source = p.read_text(encoding="utf-8")
+
+          call = "Landroid/content/ContentResolver;->applyBatch(Ljava/lang/String;Ljava/util/ArrayList;)[Landroid/content/ContentProviderResult;"
+          if source.count(call) != 1:
+              raise SystemExit(f"Expected one applyBatch call in i1.smali, found {source.count(call)}")
+
+          pattern = re.compile(
+              r'(const-string(?:/jumbo)?\\s+p1,\\s*)"weather"'
+              r'(?=\\s*\\n\\s*invoke-virtual\\s+\\{p0,\\s*p1,\\s*v1\\},\\s*'
+              + re.escape(call) + r')'
+          )
+          patched, count = pattern.subn(r'\\1"miuiweather_research"', source)
+          if count != 1:
+              raise SystemExit(f"Expected to patch exactly one applyBatch authority, patched {count}")
+
+          p.write_text(patched, encoding="utf-8")
+          check = p.read_text(encoding="utf-8")
+          if 'const-string p1, "weather"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call in check:
+              raise SystemExit("Old applyBatch authority remains")
+          if 'const-string p1, "miuiweather_research"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
+              raise SystemExit("Patched applyBatch authority was not verified")
+
+          manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
+          if 'android:authorities="miuiweather_research;miuiweatherinfo_research"' not in manifest:
+              raise SystemExit("Expected standalone provider authorities are missing from manifest")
+          print("Verified fix: applyBatch now targets miuiweather_research, matching operation URIs and the cloned provider.")
+          PY
+
+      - name: Set up Java and Android build tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK and Apktool
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+
+      - name: Build and sign corrected standalone APK
+        run: |
+          set -euxo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          curl -L --fail --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o "$RUNNER_TEMP/apktool.jar"
+          java -jar "$RUNNER_TEMP/apktool.jar" b "$RUNNER_TEMP/miui-standalone" -o "$RUNNER_TEMP/MIUIWeather-fixed-unsigned.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RUNNER_TEMP/MIUIWeather-fixed-unsigned.apk" "$RUNNER_TEMP/MIUIWeather-fixed-aligned.apk"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/research-standalone.jks" -storepass android -keypass android -alias research -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=MIUI Weather Standalone Research"
+          mkdir -p dist
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/research-standalone.jks" --ks-pass pass:android --key-pass pass:android --out dist/MIUIWeather-Standalone-Provider-Fix.apk "$RUNNER_TEMP/MIUIWeather-fixed-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs dist/MIUIWeather-Standalone-Provider-Fix.apk
+          "$BUILD_TOOLS/aapt" dump badging dist/MIUIWeather-Standalone-Provider-Fix.apk | tee dist/badging.txt | head -n 8
+          grep -q "package: name='com.rostovcoolov.miuweather.original'" dist/badging.txt
+          sha256sum dist/MIUIWeather-Standalone-Provider-Fix.apk | tee dist/SHA256SUMS.txt
+          stat -c '%n %s bytes' dist/MIUIWeather-Standalone-Provider-Fix.apk
+
+      - name: Upload corrected APK and patched project
+        uses: actions/upload-artifact@v4
+        with:
+          name: miui-weather-provider-fix
+          path: |
+            dist/MIUIWeather-Standalone-Provider-Fix.apk
+            dist/SHA256SUMS.txt
+            dist/badging.txt
+            ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/tools/i1.smali
+          if-no-files-found: error
+          retention-days: 14
