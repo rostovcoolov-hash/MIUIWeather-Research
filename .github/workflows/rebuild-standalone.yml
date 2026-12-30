@@ -60,7 +60,7 @@ jobs:
           root = Path(sys.argv[1])
           manifest_path = root / "AndroidManifest.xml"
           text = manifest_path.read_text(encoding="utf-8")
-          text, n = re.subn(r'(<manifest\\b[^>]*\\bpackage=")[^"]+(")', r'\\g<1>com.rostovcoolov.miuweather.original\\2', text, count=1)
+          text, n = re.subn(r'(<manifest\b[^>]*\bpackage=")[^"]+(")', r'\g<1>com.rostovcoolov.miuweather.original\2', text, count=1)
           if n != 1:
               raise SystemExit("Could not safely change manifest package")
           text = text.replace('com.miui.weather2.FileProvider', 'com.rostovcoolov.miuweather.original.FileProvider')
@@ -87,8 +87,8 @@ jobs:
               raise SystemExit(f"Expected one WeatherProvider.smali, found {len(provider_files)}")
           provider = provider_files[0]
           code = provider.read_text(encoding='utf-8')
-          code, a = re.subn(r'(^\\s*const-string(?:/jumbo)?\\s+[^,]+, )"weather"(?=\\s*$)', r'\\1"miuiweather_research"', code, flags=re.M)
-          code, b = re.subn(r'(^\\s*const-string(?:/jumbo)?\\s+[^,]+, )"weatherinfo"(?=\\s*$)', r'\\1"miuiweatherinfo_research"', code, flags=re.M)
+          code, a = re.subn(r'(^\s*const-string(?:/jumbo)?\s+[^,]+, )"weather"(?=\s*$)', r'\1"miuiweather_research"', code, flags=re.M)
+          code, b = re.subn(r'(^\s*const-string(?:/jumbo)?\s+[^,]+, )"weatherinfo"(?=\s*$)', r'\1"miuiweatherinfo_research"', code, flags=re.M)
           if a < 1 or b < 1:
               raise SystemExit(f"Could not locate both provider authority constants (weather={a}, weatherinfo={b})")
           provider.write_text(code, encoding='utf-8')
