@@ -45,7 +45,7 @@ public final class DiagnosticsActivity extends Activity implements View.OnClickL
         String log;
         try {
             Process process = Runtime.getRuntime().exec(
-                "logcat -d -v time -t 600 WeatherDiag:I SQLiteLog:E AndroidRuntime:E '*:S'");
+                "logcat -d -v time -t 600 WeatherDiag:I SQLiteLog:E AndroidRuntime:E *:S");
             Scanner scanner = new Scanner(process.getInputStream()).useDelimiter("\\A");
             log = scanner.hasNext() ? scanner.next() : "За выбранный период ошибок не найдено.";
             scanner.close();
