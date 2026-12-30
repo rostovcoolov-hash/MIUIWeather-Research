@@ -1,4 +1,5 @@
 name: Recover original MIUI Weather release asset
+# Runs on workflow-file changes and can also be started manually.
 
 on:
   workflow_dispatch:
