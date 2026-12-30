@@ -32,7 +32,13 @@ jobs:
       - name: Decompile DEX and inspect native exports
         run: |
           mkdir -p "$RUNNER_TEMP/miui-decompiled"
+          set +e
           "$RUNNER_TEMP/jadx/bin/jadx" --no-res --show-bad-code -d "$RUNNER_TEMP/miui-decompiled/source" "$RUNNER_TEMP/MIUIWeatherGlobal.apk"
+          JADX_STATUS=$?
+          set -e
+          echo "JADX exit code: $JADX_STATUS (code 3 can indicate recoverable decompilation errors)"
+          test -d "$RUNNER_TEMP/miui-decompiled/source"
+          test -n "$(find "$RUNNER_TEMP/miui-decompiled/source" -type f -name '*.java' -print -quit)"
           mkdir -p "$RUNNER_TEMP/miui-decompiled/native"
           unzip -p "$RUNNER_TEMP/MIUIWeatherGlobal.apk" lib/arm64-v8a/libmglnative.so > "$RUNNER_TEMP/miui-decompiled/native/libmglnative.so"
           readelf -Ws "$RUNNER_TEMP/miui-decompiled/native/libmglnative.so" > "$RUNNER_TEMP/miui-decompiled/native/exports.txt"
