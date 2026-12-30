@@ -151,6 +151,17 @@ This is a recovered mapping of the original `com.miui.weather2.R.raw` resource I
 | `0x7f100089` | `x_blur` | `res/sx.glsl` |
 | `0x7f10008a` | `y_blur` | `res/p5.glsl` |
 
+## Stable-ID import implementation
+
+The repository now includes:
+
+- `app/stable-ids.txt`: 139 mappings using AAPT2's `resource-name = resource-ID` format, under the app namespace.
+- `app/build.gradle.kts`: passes `--stable-ids app/stable-ids.txt` through the Android Gradle Plugin's `androidResources.additionalParameters`.
+- `tools/extract_raw_resource_map.py`: extracts the original raw resource IDs, names and APK paths from `resources.arsc`.
+- `tools/import_original_engine.py`: imports raw files into `app/src/main/res/raw/` under descriptive names and regenerates the mapping and checksums.
+
+This uses AAPT2's documented `--stable-ids` link option and Android Gradle Plugin's documented `additionalParameters` support. It creates the resource-ID compatibility foundation for the original DEX. It does not by itself restore the renderer classes.
+
 ## Integration consequence
 
 The renderer expects the original Android resource table semantics, not merely an `assets/` folder containing copied files. A replacement build must either preserve the original resource IDs/table or provide a compatibility mapping from the original integer IDs to the extracted payloads. Renaming the obfuscated ZIP files or assigning new IDs without rewriting the DEX lookup path can cause shader/texture resolution failures.
