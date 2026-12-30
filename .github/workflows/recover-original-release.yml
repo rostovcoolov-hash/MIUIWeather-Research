@@ -1,0 +1,92 @@
+name: Recover original MIUI Weather release asset
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-and-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the published original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download Apk --repo "${GITHUB_REPOSITORY}" --pattern "base.zip" --dir "${RUNNER_TEMP}/miui-source"
+          test -s "${RUNNER_TEMP}/miui-source/base.zip"
+          sha256sum "${RUNNER_TEMP}/miui-source/base.zip" | tee "${RUNNER_TEMP}/miui-source/archive-sha256.txt"
+      - name: Inspect archive and locate original APK
+        id: inspect
+        run: |
+          mkdir -p "${RUNNER_TEMP}/miui-unpacked"
+          python3 - <<'PY'
+          import json, zipfile
+          from pathlib import Path
+          src = Path("${RUNNER_TEMP}/miui-source/base.zip")
+          out = Path("${RUNNER_TEMP}/miui-unpacked")
+          with zipfile.ZipFile(src) as z:
+              names = z.namelist()
+              (out / "archive-contents.txt").write_text("\\n".join(names) + "\\n")
+              apks = [n for n in names if n.lower().endswith(".apk")]
+              (out / "inspection.json").write_text(json.dumps({
+                  "archive": src.name,
+                  "entries": len(names),
+                  "apk_entries": apks,
+                  "has_classes_dex": any(n.endswith("/classes.dex") or n == "classes.dex" for n in names),
+                  "has_mgl_arm64": any(n.endswith("lib/arm64-v8a/libmglnative.so") for n in names)
+              }, indent=2))
+              for name in apks:
+                  target = out / Path(name).name
+                  target.write_bytes(z.read(name))
+                  print(f"Found APK: {target}")
+          PY
+          APK="$(find "${RUNNER_TEMP}/miui-unpacked" -maxdepth 1 -type f -iname '*.apk' | head -n 1)"
+          if [ -n "$APK" ]; then
+            echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+            echo "apk_found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apk_found=false" >> "$GITHUB_OUTPUT"
+            echo "No nested .apk found. Archive inventory will be uploaded for diagnosis."
+          fi
+      - name: Set up Java and Android SDK
+        if: steps.inspect.outputs.apk_found == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        if: steps.inspect.outputs.apk_found == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+      - name: Install Android SDK packages
+        if: steps.inspect.outputs.apk_found == 'true'
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.inspect.outputs.apk_found == 'true'
+        with:
+          gradle-version: '8.9'
+      - name: Import original MGL engine payload and build
+        if: steps.inspect.outputs.apk_found == 'true'
+        run: |
+          python3 tools/import_original_engine.py "${{ steps.inspect.outputs.apk_path }}"
+          gradle --no-daemon assembleDebug
+      - name: Upload inspection and imported engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: miui-original-release-inspection
+          path: |
+            ${{ runner.temp }}/miui-source/archive-sha256.txt
+            ${{ runner.temp }}/miui-unpacked/
+            app/src/main/assets/miui-original/
+            app/src/main/jniLibs/arm64-v8a/
+            app/src/main/assets/config/
+            app/src/main/assets/fonts/
+            app/src/main/res/raw/
+            app/stable-ids.txt
+            app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
