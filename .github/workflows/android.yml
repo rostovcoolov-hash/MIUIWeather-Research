@@ -31,7 +31,7 @@ jobs:
           out.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(src) as z:
               names = z.namelist()
-              (out / "archive-contents.txt").write_text("\\n".join(names) + "\\n")
+              (out / "archive-contents.txt").write_text("\n".join(names) + "\n")
               apks = [n for n in names if n.lower().endswith(".apk")]
               direct_apk = "classes.dex" in names and any(
                   n.endswith("lib/arm64-v8a/libmglnative.so") for n in names
@@ -56,12 +56,12 @@ jobs:
                   target = None
           if target:
               with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write(f"apk_path={target}\\n")
-                  f.write("apk_found=true\\n")
+                  f.write(f"apk_path={target}\n")
+                  f.write("apk_found=true\n")
               print(f"Original APK located: {target}")
           else:
               with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write("apk_found=false\\n")
+                  f.write("apk_found=false\n")
               print("Release ZIP downloaded, but it contains no recognizable APK.")
           PY
             sha256sum "$SOURCE_DIR/base.zip" > "$RUNNER_TEMP/miui-inspection/archive-sha256.txt"
