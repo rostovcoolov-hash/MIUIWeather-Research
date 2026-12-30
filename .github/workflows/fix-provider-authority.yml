@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - ".github/workflows/fix-provider-authority.yml"
+      - "tools/daylight-src/DaylightSunGraph.java"
 
 permissions:
   contents: read
