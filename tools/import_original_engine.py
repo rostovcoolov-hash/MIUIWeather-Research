@@ -18,7 +18,9 @@ from extract_raw_resource_map import extract as extract_raw_resource_map
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST_ASSETS = ROOT / "app/src/main/assets/miui-original"
-DEST_RAW = DEST_ASSETS / "raw"
+DEST_RAW = ROOT / "app/src/main/res/raw"
+STABLE_IDS = ROOT / "app/stable-ids.txt"
+APP_NAMESPACE = "com.rostovcoolov.miuweather"
 DEST_JNI = ROOT / "app/src/main/jniLibs/arm64-v8a"
 NATIVE = "lib/arm64-v8a/libmglnative.so"
 
@@ -85,6 +87,16 @@ def main() -> int:
                 "sha256": item["sha256"],
             })
 
+    stable_lines = [
+        f"{APP_NAMESPACE}:raw/{item['resource_name']} = {item['resource_id']}"
+        for item in raw_map["resources"]
+    ]
+    STABLE_IDS.write_text(
+        "# Original MIUI Weather raw resource IDs from resources.arsc.\\n"
+        + "\\n".join(stable_lines) + "\\n",
+        encoding="utf-8",
+    )
+
     raw_out = DEST_ASSETS / "raw-resource-map.json"
     raw_out.parent.mkdir(parents=True, exist_ok=True)
     raw_out.write_text(json.dumps(raw_map, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -101,9 +113,11 @@ def main() -> int:
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Imported {len(manifest)} files including {raw_map['count']} original raw resource mappings.")
     print(f"Native library: {DEST_JNI / 'libmglnative.so'}")
-    print(f"Raw resources: {DEST_RAW}")
+    print(f"Raw Android resources: {DEST_RAW}")
+    print(f"Stable AAPT2 IDs: {STABLE_IDS}")
     print(f"Resource ID map: {raw_out}")
-    print("Note: this preserves original IDs/names as metadata; it does not yet wire the original renderer.")
+    print("Original raw resource IDs are assigned by AAPT2 through app/stable-ids.txt.")
+    print("Note: this imports engine payloads; it does not yet wire the original renderer classes.")
     return 0
 
 
