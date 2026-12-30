@@ -18,6 +18,8 @@ import androidx.lifecycle.LifecycleOwner
 /**
  * Compose host for the original MIUI GLSurfaceView renderer.
  *
+ * This host is experimental: successful compilation does not prove that the
+ * original DEX bootstrap or weather model signatures work on a device.
  * Requires a completed tools/import_original_engine.py import. Until the
  * original DEX/native/resources are imported, this composable reports the
  * missing engine instead of crashing the rest of the app.
