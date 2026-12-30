@@ -206,6 +206,66 @@ jobs:
           print("Diagnostics activity and provider log markers added.")
           PY
 
+      - name: Add daylight duration to the original sunrise graph
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/view/onOnePage" "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/structures" "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/tools" "$RUNNER_TEMP/daylight-classes" "$RUNNER_TEMP/daylight-dex"
+          cat > "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/view/onOnePage/RealTimeSunGraph.java" <<'JAVA'
+          package com.miui.weather2.view.onOnePage;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import android.graphics.Canvas;
+          import com.miui.weather2.structures.TodayData;
+          public class RealTimeSunGraph extends View {
+              public RealTimeSunGraph(Context c, AttributeSet a) { super(c, a); }
+              public void f(TodayData d, int mode) {}
+              @Override protected void onDraw(Canvas c) { super.onDraw(c); }
+          }
+          JAVA
+          cat > "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/structures/TodayData.java" <<'JAVA'
+          package com.miui.weather2.structures;
+          public class TodayData {
+              public String getSunRiseTodayLocal() { return null; }
+              public String getSunSetTodayLocal() { return null; }
+          }
+          JAVA
+          cat > "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/tools/x0.java" <<'JAVA'
+          package com.miui.weather2.tools;
+          import android.content.Context;
+          import java.util.Date;
+          public class x0 { public static Date B(Context c, String s) { return null; } }
+          JAVA
+          cat > "$RUNNER_TEMP/daylight-stubs/com/miui/weather2/tools/z0.java" <<'JAVA'
+          package com.miui.weather2.tools;
+          public class z0 { public static boolean A0(int mode) { return false; } }
+          JAVA
+          javac -source 8 -target 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d "$RUNNER_TEMP/daylight-classes" $(find "$RUNNER_TEMP/daylight-stubs" -name '*.java') tools/daylight-src/DaylightSunGraph.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 26 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output "$RUNNER_TEMP/daylight-dex" "$RUNNER_TEMP/daylight-classes/com/miui/weather2/view/onOnePage/DaylightSunGraph.class"
+          mkdir -p "$RUNNER_TEMP/miui-standalone/unknown"
+          cp "$RUNNER_TEMP/daylight-dex/classes.dex" "$RUNNER_TEMP/miui-standalone/unknown/classes3.dex"
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import re, sys
+          root = Path(sys.argv[1])
+          layout = root / "res/layout/real_time_detail_card.xml"
+          src = layout.read_text(encoding="utf-8")
+          old = '<com.miui.weather2.view.onOnePage.RealTimeSunGraph android:id="@id/sun_detail_graph_view" android:layout_width="@dimen/real_time_sun_graph_width" android:layout_height="@dimen/real_time_sun_graph_height"'
+          new = '<com.miui.weather2.view.onOnePage.DaylightSunGraph android:id="@id/sun_detail_graph_view" android:layout_width="140.0dip" android:layout_height="92.0dip"'
+          if src.count(old) != 1:
+              raise SystemExit("Could not find exactly one original sunrise graph in real_time_detail_card.xml")
+          src = src.replace(old, new, 1)
+          sun_card = '<com.miui.weather2.view.onOnePage.RealTimeDetailItemCard android:id="@id/cl_sun" android:layout_width="0.0dip" android:layout_height="@dimen/home_realtime_detail_card_simple_cn_height"'
+          sun_card_new = '<com.miui.weather2.view.onOnePage.RealTimeDetailItemCard android:id="@id/cl_sun" android:layout_width="0.0dip" android:layout_height="120.0dip"'
+          if src.count(sun_card) != 1:
+              raise SystemExit("Could not find exactly one sunrise card height declaration")
+          src = src.replace(sun_card, sun_card_new, 1)
+          layout.write_text(src, encoding="utf-8")
+          if "DaylightSunGraph" not in layout.read_text(encoding="utf-8"):
+              raise SystemExit("Daylight graph layout patch verification failed")
+          print("Added a dedicated daylight-duration line below the original sunrise/sunset curve.")
+          PY
+          test -s "$RUNNER_TEMP/miui-standalone/unknown/classes3.dex"
       - name: Build and sign corrected standalone APK
         run: |
           set -euxo pipefail
