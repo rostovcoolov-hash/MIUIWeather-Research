@@ -58,7 +58,7 @@ def main() -> int:
             elif name == "classes.dex":
                 target = DEST_ASSETS / "classes.dex"
             else:
-                target = DEST_ASSETS / name.removeprefix("assets/")
+                target = ROOT / "app/src/main/assets" / name.removeprefix("assets/")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
             manifest.append({
