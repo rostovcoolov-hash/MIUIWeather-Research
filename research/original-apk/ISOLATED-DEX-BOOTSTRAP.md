@@ -7,7 +7,7 @@ The importer places the original APK's `classes.dex` at `app/src/main/assets/miu
 `OriginalMglRuntime.initialize(Context)`:
 
 1. copies the original DEX from app assets into the app code-cache directory;
-2. creates a `DexClassLoader` whose parent is the Android platform class loader, keeping original app/dependency classes isolated from the replacement app's Compose dependency versions;
+2. creates a `DexClassLoader` whose parent is Android's system class loader, keeping original app/dependency classes isolated from the replacement app's Compose dependency versions;
 3. supplies the app's native-library directory to that class loader;
 4. creates the original `WeatherApplication` object, sets its public static singleton field `j`, and calls its `attachBaseContext` with a package-context wrapper;
 5. loads `miuix.mgl.MglNative`, calls `init()` and reads `getVersion()`.
