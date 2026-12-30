@@ -8,7 +8,7 @@ android {
     namespace = "com.rostovcoolov.miuweather"
     compileSdk = 35
 
-    // Preserve the original MIUI Weather R.raw integer IDs when its assets are imported.
+    // Preserve the original MIUI Weather R.raw IDs; the importer fills app/src/main/res/raw.
     androidResources {
         additionalParameters += listOf("--stable-ids", "$projectDir/stable-ids.txt")
     }
