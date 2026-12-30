@@ -47,6 +47,7 @@ def main() -> int:
         selected = [
             n for n in z.namelist()
             if n == NATIVE
+            or n == "classes.dex"
             or (n.startswith("assets/config/") and n.endswith(".json"))
             or n.startswith("assets/fonts/")
         ]
@@ -54,6 +55,8 @@ def main() -> int:
             data = z.read(name)
             if name == NATIVE:
                 target = DEST_JNI / "libmglnative.so"
+            elif name == "classes.dex":
+                target = DEST_ASSETS / "classes.dex"
             else:
                 target = DEST_ASSETS / name.removeprefix("assets/")
             target.parent.mkdir(parents=True, exist_ok=True)
