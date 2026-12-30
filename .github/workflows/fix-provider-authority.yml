@@ -46,19 +46,19 @@ jobs:
               raise SystemExit(f"Expected one applyBatch call in i1.smali, found {source.count(call)}")
 
           pattern = re.compile(
-              r'(const-string(?:/jumbo)?\\s+p1,\\s*)"weather"'
-              r'(?=\\s*\\n\\s*invoke-virtual\\s+\\{p0,\\s*p1,\\s*v1\\},\\s*'
+              r'(const-string(?:/jumbo)?\s+p1,\s*)"weather"'
+              r'(?=\s*\n\s*invoke-virtual\s+\{p0,\s*p1,\s*v1\},\s*'
               + re.escape(call) + r')'
           )
-          patched, count = pattern.subn(r'\\1"miuiweather_research"', source)
+          patched, count = pattern.subn(r'\1"miuiweather_research"', source)
           if count != 1:
               raise SystemExit(f"Expected to patch exactly one applyBatch authority, patched {count}")
 
           p.write_text(patched, encoding="utf-8")
           check = p.read_text(encoding="utf-8")
-          if 'const-string p1, "weather"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call in check:
+          if 'const-string p1, "weather"\n\n    invoke-virtual {p0, p1, v1}, ' + call in check:
               raise SystemExit("Old applyBatch authority remains")
-          if 'const-string p1, "miuiweather_research"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
+          if 'const-string p1, "miuiweather_research"\n\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
               raise SystemExit("Patched applyBatch authority was not verified")
 
           manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
