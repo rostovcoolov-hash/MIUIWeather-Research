@@ -1,4 +1,4 @@
-name: Fix standalone MIUI Weather provider authority
+name: Fix standalone MIUI Weather provider authority and SQL table mapping
 
 on:
   workflow_dispatch:
@@ -26,6 +26,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/project/decoded.zip" -d "$RUNNER_TEMP/miui-standalone"
           test -s "$RUNNER_TEMP/miui-standalone/AndroidManifest.xml"
           test -s "$RUNNER_TEMP/miui-standalone/smali/com/miui/weather2/tools/i1.smali"
+          test -s "$RUNNER_TEMP/miui-standalone/smali/com/miui/weather2/providers/WeatherProvider.smali"
 
       - name: Patch ContentResolver applyBatch authority
         run: |
@@ -46,25 +47,65 @@ jobs:
               raise SystemExit(f"Expected one applyBatch call in i1.smali, found {source.count(call)}")
 
           pattern = re.compile(
-              r'(const-string(?:/jumbo)?\s+p1,\s*)"weather"'
-              r'(?=\s*\n\s*invoke-virtual\s+\{p0,\s*p1,\s*v1\},\s*'
+              r'(const-string(?:/jumbo)?\\s+p1,\\s*)"weather"'
+              r'(?=\\s*\\n\\s*invoke-virtual\\s+\\{p0,\\s*p1,\\s*v1\\},\\s*'
               + re.escape(call) + r')'
           )
-          patched, count = pattern.subn(r'\1"miuiweather_research"', source)
+          patched, count = pattern.subn(r'\\1"miuiweather_research"', source)
           if count != 1:
               raise SystemExit(f"Expected to patch exactly one applyBatch authority, patched {count}")
 
           p.write_text(patched, encoding="utf-8")
           check = p.read_text(encoding="utf-8")
-          if 'const-string p1, "weather"\n\n    invoke-virtual {p0, p1, v1}, ' + call in check:
-              raise SystemExit("Old applyBatch authority remains")
-          if 'const-string p1, "miuiweather_research"\n\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
+          if 'const-string p1, "miuiweather_research"\\n\\n    invoke-virtual {p0, p1, v1}, ' + call not in check:
               raise SystemExit("Patched applyBatch authority was not verified")
 
           manifest = (root / "AndroidManifest.xml").read_text(encoding="utf-8")
           if 'android:authorities="miuiweather_research;miuiweatherinfo_research"' not in manifest:
               raise SystemExit("Expected standalone provider authorities are missing from manifest")
-          print("Verified fix: applyBatch now targets miuiweather_research, matching operation URIs and the cloned provider.")
+          print("Verified applyBatch authority.")
+          PY
+
+      - name: Patch provider SQL table mapping
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          root = Path(sys.argv[1])
+          matches = list(root.glob("smali*/com/miui/weather2/providers/WeatherProvider.smali"))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one WeatherProvider.smali, found {len(matches)}")
+          p = matches[0]
+          source = p.read_text(encoding="utf-8")
+
+          # The database helper creates the forecast table as "weather".
+          # These six provider constants are SQL table arguments, not URI authorities.
+          patterns = [
+              (r'(const-string v0, )"miuiweather_research"(\\n\\s*\\.line 2\\n\\s*invoke-virtual \\{v2, v0\\}, Landroid/database/sqlite/SQLiteQueryBuilder;->setTables)', 3),
+              (r'(const-string v0, )"miuiweather_research"(\\n\\s*\\.line 3\\n\\s*invoke-direct \\{p0, p1, v0, p2, p3\\}, Lcom/miui/weather2/providers/WeatherProvider;->d\\()', 1),
+              (r'(const-string v2, )"miuiweather_research"(\\n\\s*move-object/from16 v0, p0\\n\\s*move-object/from16 v4, p2\\n\\s*\\.line 3\\n\\s*invoke-direct/range \\{v0 \.\\. v5\\}, Lcom/miui/weather2/providers/WeatherProvider;->q\\()', 1),
+              (r'(const-string v3, )"miuiweather_research"(\\n\\s*const/4 v12, 0x0\\n\\s*if-eq v0, v11, :cond_a)', 1),
+          ]
+          total = 0
+          for pattern, expected in patterns:
+              source, count = re.subn(pattern, r'\\1"weather"\\2', source)
+              if count != expected:
+                  raise SystemExit(f"Expected {expected} SQL table replacement(s), got {count} for {pattern}")
+              total += count
+
+          if total != 6:
+              raise SystemExit(f"Expected six SQL table replacements, got {total}")
+          if source.count('const-string v4, "miuiweather_research"') != 1:
+              raise SystemExit("Non-table authority/JSON key constant was unexpectedly changed")
+          p.write_text(source, encoding="utf-8")
+          verify = p.read_text(encoding="utf-8")
+          if verify.count('const-string v0, "miuiweather_research"') != 0:
+              raise SystemExit("A provider SQL table mapping still uses the authority as a table")
+          if verify.count('"weather"') < 6:
+              raise SystemExit("Expected SQL table references to weather after patch")
+          print("Verified six SQL table references now target the existing 'weather' table; URI authorities remain unchanged.")
           PY
 
       - name: Set up Java and Android build tools
@@ -105,5 +146,6 @@ jobs:
             dist/SHA256SUMS.txt
             dist/badging.txt
             ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/tools/i1.smali
+            ${{ runner.temp }}/miui-standalone/smali/com/miui/weather2/providers/WeatherProvider.smali
           if-no-files-found: error
           retention-days: 14
