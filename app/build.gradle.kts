@@ -8,7 +8,7 @@ android {
     namespace = "com.rostovcoolov.miuweather"
     compileSdk = 35
 
-    // Preserve the original MIUI Weather R.raw IDs; the importer fills app/src/main/res/raw.
+    // Preserve original MIUI Weather R.raw IDs; OriginalWeatherScene hosts the recovered GL renderer.
     androidResources {
         additionalParameters += listOf("--stable-ids", "$projectDir/stable-ids.txt")
     }
