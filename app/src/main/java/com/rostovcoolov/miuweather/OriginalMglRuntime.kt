@@ -64,7 +64,7 @@ object OriginalMglRuntime {
             dexFile.absolutePath,
             optimizedDir.absolutePath,
             appContext.applicationInfo.nativeLibraryDir,
-            ClassLoader.getPlatformClassLoader()
+            ClassLoader.getSystemClassLoader()
         )
 
         // The renderer's display helpers call WeatherApplication.i().
