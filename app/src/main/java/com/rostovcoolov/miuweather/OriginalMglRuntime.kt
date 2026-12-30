@@ -1,22 +1,46 @@
 package com.rostovcoolov.miuweather
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.opengl.GLSurfaceView
+import android.view.View
 import dalvik.system.DexClassLoader
 import java.io.File
 
 /**
- * Loads the original MIUI Weather DEX in an isolated class loader and initializes
- * its bundled MGL JNI library. The APK must first be processed by
- * tools/import_original_engine.py so classes.dex and libmglnative.so are present.
+ * Bootstraps the original MIUI Weather DEX and MGL JNI layer.
  *
- * This is an engine bootstrap/probe only. It does not create the original weather
- * scene or replace the current Activity UI.
+ * The importer must first place classes.dex in assets/miui-original and the
+ * matching libmglnative.so in jniLibs/arm64-v8a.
  */
 object OriginalMglRuntime {
-    data class LoadedEngine(
+    data class LoadedEngine internal constructor(
         val classLoader: ClassLoader,
-        val nativeVersion: String
+        val nativeVersion: String,
+        internal val originalApplication: Context
     )
+
+    class SurfaceBridge internal constructor(private val delegate: Any) {
+        fun resume() = invokeNoArgs("e")
+        fun pause() = invokeNoArgs("a")
+
+        fun setWeatherData(data: List<Any>) {
+            val method = delegate.javaClass.getDeclaredMethod("C", List::class.java)
+            method.isAccessible = true
+            method.invoke(delegate, data)
+        }
+
+        fun release() {
+            runCatching { invokeNoArgs("D") }
+            runCatching { pause() }
+        }
+
+        private fun invokeNoArgs(name: String) {
+            val method = delegate.javaClass.getDeclaredMethod(name)
+            method.isAccessible = true
+            method.invoke(delegate)
+        }
+    }
 
     @Volatile
     private var cached: LoadedEngine? = null
@@ -26,9 +50,7 @@ object OriginalMglRuntime {
         cached?.let { return it }
 
         val appContext = context.applicationContext
-        val engineDir = File(appContext.codeCacheDir, "miui-original").apply {
-            mkdirs()
-        }
+        val engineDir = File(appContext.codeCacheDir, "miui-original").apply { mkdirs() }
         val dexFile = File(engineDir, "classes.dex")
 
         if (!dexFile.isFile || dexFile.length() == 0L) {
@@ -45,15 +67,58 @@ object OriginalMglRuntime {
             ClassLoader.getPlatformClassLoader()
         )
 
+        // The renderer's display helpers call WeatherApplication.i().
+        // The original singleton field is named "j" in this APK's DEX.
+        val appClass = loader.loadClass("com.miui.weather2.WeatherApplication")
+        val originalApp = appClass.getDeclaredConstructor().newInstance() as Context
+        val singleton = appClass.getDeclaredField("j").apply { isAccessible = true }
+        singleton.set(null, originalApp)
+
+        val originalContext = OriginalPackageContext(appContext, originalApp, loader)
+        val attach = appClass.getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply { isAccessible = true }
+        attach.invoke(originalApp, originalContext)
+
         val nativeClass = loader.loadClass("miuix.mgl.MglNative")
         nativeClass.getMethod("init").invoke(null)
-        val version = nativeClass.getMethod("getVersion").invoke(null) as? String
-            ?: "unknown"
+        val version = nativeClass.getMethod("getVersion").invoke(null) as? String ?: "unknown"
 
-        // Force creation of the original native context so JNI linkage is checked now.
+        // Force the first JNI context call now, rather than failing later on a GL thread.
         val contextClass = loader.loadClass("miuix.mgl.MglContext")
         contextClass.getMethod("getInstance").invoke(null)
 
-        return LoadedEngine(loader, version).also { cached = it }
+        return LoadedEngine(loader, version, originalApp).also { cached = it }
+    }
+
+    /** Create the GL surface with MIUI's package identity but host resources. */
+    fun createSurface(context: Context): GLSurfaceView {
+        val engine = initialize(context)
+        val wrapped = OriginalPackageContext(
+            context,
+            engine.originalApplication,
+            engine.classLoader
+        )
+        return GLSurfaceView(wrapped)
+    }
+
+    /** Attach the original u2.s bridge; its constructor installs u2.m as renderer. */
+    fun attachRenderer(surface: GLSurfaceView, overlay: View): SurfaceBridge {
+        val engine = initialize(surface.context)
+        val bridgeClass = engine.classLoader.loadClass("u2.s")
+        val constructor = bridgeClass.getDeclaredConstructor(
+            GLSurfaceView::class.java,
+            View::class.java
+        ).apply { isAccessible = true }
+        return SurfaceBridge(constructor.newInstance(surface, overlay))
+    }
+
+    private class OriginalPackageContext(
+        base: Context,
+        private val originalApp: Context,
+        private val originalLoader: ClassLoader
+    ) : ContextWrapper(base) {
+        override fun getPackageName(): String = "com.miui.weather2"
+        override fun getApplicationContext(): Context = originalApp
+        override fun getClassLoader(): ClassLoader = originalLoader
     }
 }
