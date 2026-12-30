@@ -67,6 +67,11 @@ jobs:
           text = text.replace('com.miui.weather2.androidx-startup', 'com.rostovcoolov.miuweather.original.androidx-startup')
           text = text.replace('com.miui.weather2.provider.bugreport', 'com.rostovcoolov.miuweather.original.provider.bugreport')
           text = text.replace('weather;weatherinfo', 'miuiweather_research;miuiweatherinfo_research')
+          old_permission = 'com.miui.weather2.permission.WRITE_DB'
+          new_permission = 'com.rostovcoolov.miuweather.original.permission.WRITE_DB'
+          if text.count(old_permission) != 2:
+              raise SystemExit(f"Expected exactly two custom WRITE_DB permission references, found {text.count(old_permission)}")
+          text = text.replace(old_permission, new_permission)
           manifest_path.write_text(text, encoding="utf-8")
 
           ns = {'android': 'http://schemas.android.com/apk/res/android'}
@@ -80,6 +85,12 @@ jobs:
           authorities = providers[0].get('{%s}authorities' % ns['android'])
           if authorities != 'miuiweather_research;miuiweatherinfo_research':
               raise SystemExit(f"Unexpected WeatherProvider authorities: {authorities!r}")
+          declared = [p.get('{%s}name' % ns['android']) for p in tree.getroot().findall('permission')]
+          used = [p.get('{%s}name' % ns['android']) for p in tree.getroot().findall('uses-permission')]
+          if declared.count('com.rostovcoolov.miuweather.original.permission.WRITE_DB') != 1 or used.count('com.rostovcoolov.miuweather.original.permission.WRITE_DB') != 1:
+              raise SystemExit("Standalone WRITE_DB permission was not isolated correctly")
+          if any('com.miui.weather2.permission.WRITE_DB' == value for value in declared + used):
+              raise SystemExit("Original WRITE_DB permission name remains in manifest")
 
           smali_dirs = sorted(root.glob('smali*'))
           provider_files = [p for d in smali_dirs for p in d.rglob('WeatherProvider.smali')]
@@ -128,6 +139,32 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs dist/MIUIWeather-Standalone.apk
           "$BUILD_TOOLS/aapt" dump badging dist/MIUIWeather-Standalone.apk | tee dist/badging.txt | head -n 8
           grep -q "package: name='com.rostovcoolov.miuweather.original'" dist/badging.txt
+          python3 - "$RUNNER_TEMP/MIUIWeatherGlobal.apk" dist/MIUIWeather-Standalone.apk <<'PY'
+          import hashlib, sys, zipfile
+          original, clone = map(zipfile.ZipFile, sys.argv[1:])
+          old_names, new_names = set(original.namelist()), set(clone.namelist())
+          if old_names != new_names:
+              raise SystemExit(f"APK entry inventory changed: removed={sorted(old_names-new_names)[:10]}, added={sorted(new_names-old_names)[:10]}")
+          allowed = {'AndroidManifest.xml', 'classes.dex', 'resources.arsc'}
+          changed = [n for n in sorted(old_names) if hashlib.sha256(original.read(n)).digest() != hashlib.sha256(clone.read(n)).digest()]
+          if not set(changed).issubset(allowed):
+              raise SystemExit("Unexpected original payload changes: " + ", ".join(changed[:20]))
+          for required in ['classes.dex', 'resources.arsc', 'lib/arm64-v8a/libmglnative.so']:
+              if required not in new_names or not clone.read(required):
+                  raise SystemExit(f"Required original component missing: {required}")
+          if original.read('lib/arm64-v8a/libmglnative.so') != clone.read('lib/arm64-v8a/libmglnative.so'):
+              raise SystemExit("Original MGL native engine was modified")
+          dex = clone.read('classes.dex')
+          for marker in [b'weatherapi.intl.xiaomi.com', b'privacy.api.intl.miui.com']:
+              if marker not in dex:
+                  raise SystemExit(f"Original server endpoint missing from DEX: {marker.decode()}")
+          if b'content://weather/' in dex or b'content://weatherinfo/' in dex:
+              raise SystemExit("Original provider URI still present in DEX")
+          if b'content://miuiweather_research/' not in dex or b'content://miuiweatherinfo_research/' not in dex:
+              raise SystemExit("Repointed internal provider URIs are missing")
+          print(f"Payload audit passed: {len(new_names)} APK entries; changed only {changed}.")
+          print("Original assets, MGL native library, and Xiaomi weather/privacy server endpoints are preserved.")
+          PY
           sha256sum dist/MIUIWeather-Standalone.apk | tee dist/SHA256SUMS.txt
           stat -c '%n %s bytes' dist/MIUIWeather-Standalone.apk
 
