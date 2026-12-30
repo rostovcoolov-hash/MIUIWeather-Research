@@ -133,7 +133,7 @@ object OriginalMglRuntime {
         val city = cityClass.getDeclaredConstructor().newInstance()
         cityClass.getMethod("setCityId", String::class.java).invoke(city, cityId)
         cityClass.getMethod("setName", String::class.java).invoke(city, cityName)
-        cityClass.getMethod("setPosition", Int::class.javaPrimitiveType)
+        cityClass.getMethod("setPosition", Int::class.javaPrimitiveType!!)
             .invoke(city, 0)
         cityClass.getMethod("setWeatherData", weatherClass).invoke(city, weather)
         return city
