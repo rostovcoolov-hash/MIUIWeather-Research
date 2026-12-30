@@ -1,6 +1,6 @@
 # Isolated original DEX / MGL bootstrap
 
-The importer now places the original APK's `classes.dex` at `app/src/main/assets/miui-original/classes.dex` and the matching `libmglnative.so` in `app/src/main/jniLibs/arm64-v8a/`.
+The importer places the original APK's `classes.dex` at `app/src/main/assets/miui-original/classes.dex`, copies the original config/font assets to their original asset paths, and places the matching `libmglnative.so` in `app/src/main/jniLibs/arm64-v8a/`.
 
 ## Bootstrap helper
 
@@ -9,27 +9,25 @@ The importer now places the original APK's `classes.dex` at `app/src/main/assets
 1. copies the original DEX from app assets into the app code-cache directory;
 2. creates a `DexClassLoader` whose parent is the Android platform class loader, keeping original app/dependency classes isolated from the replacement app's Compose dependency versions;
 3. supplies the app's native-library directory to that class loader;
-4. loads `miuix.mgl.MglNative` and calls its `init()` method;
-5. calls `MglNative.getVersion()`;
-6. calls `MglContext.getInstance()` to force the first JNI context call.
+4. creates the original `WeatherApplication` object, sets its public static singleton field `j`, and calls its `attachBaseContext` with a package-context wrapper;
+5. loads `miuix.mgl.MglNative`, calls `init()` and reads `getVersion()`.
 
-The original DEX confirms that `MglNative.init()` calls `System.loadLibrary("mglnative")`, and `MglContext.getInstance()` calls the native context getter. The matching ARM64 library is required.
+The original DEX confirms that `MglNative.init()` calls `System.loadLibrary("mglnative")`. The wrapper context reports package name `com.miui.weather2`, routes `getApplicationContext()` to the original Application object, uses the host's Resources object (whose raw IDs are kept stable by AAPT2), and exposes the original DEX class loader.
 
-## Why this is only a bootstrap
+`createSurface(Context)` creates a host `GLSurfaceView` using this wrapper context. `attachRenderer(GLSurfaceView, View)` reflectively constructs original `u2.s`; its constructor installs `u2.m` as the GLSurfaceView renderer. The returned `SurfaceBridge` forwards resume, pause, release and weather-list calls to the original bridge.
 
-Successfully loading the MGL JNI layer is a necessary test, not proof that the weather renderer is ready. The main renderer still requires:
+## GL-thread constraint
 
-- original `WeatherApplication` global state and context assumptions;
-- the original `u2.s` view bridge and `u2.m` GLSurfaceView renderer;
-- the original scene/configuration objects and lifecycle;
-- compatible Android raw resource IDs (the AAPT2 stable-ID map now preserves them);
-- correct renderer teardown and GL-thread dispatch.
+The native MGL context is deliberately **not** created by `initialize()`. The original `MglContext.getInstance()` path must remain on the GL thread after EGL is current; the original renderer creates/accesses it from its `onSurfaceChanged` callback. Moving that call to the Activity/UI thread can fail before the surface exists.
 
-The helper is intentionally not invoked from the main screen yet. The next validation step is to call it on an ARM64 Android device, then test construction of the original `u2.s` bridge with a host `GLSurfaceView`. No runtime success is claimed until that test is performed.
+## Remaining validation
 
-## Current state
+This is a bootstrap path, not yet a verified weather-scene integration. Remaining requirements include:
 
-- Original DEX import: implemented in the importer.
-- Original raw resource ID mapping: recovered and wired into AAPT2 stable IDs.
-- Isolated DEX/JNI bootstrap source: added.
-- Original weather scene rendering: not yet integrated or verified.
+- confirm `WeatherApplication.attachBaseContext` is sufficient for the renderer's global state without invoking the full app `onCreate()`;
+- construct the original `u2.s` bridge on an ARM64 Android device and verify that `u2.m.onSurfaceCreated/onSurfaceChanged` complete;
+- load the correct `SkyInstance` / `CloudInstance` list and weather/time parameters into `u2.s.C(List)`;
+- verify pause/resume/release and GL-thread dispatch;
+- validate visual output against the original APK.
+
+The source helper is added, but no runtime success or exact visual parity is claimed until tested on-device.
