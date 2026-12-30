@@ -1,0 +1,152 @@
+name: Build Standalone MIUI Weather APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/rebuild-standalone.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild-standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download original APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/miui-original"
+          gh release download Apk --repo "$GITHUB_REPOSITORY" --pattern "base.zip" --dir "$RUNNER_TEMP/miui-original"
+          cp "$RUNNER_TEMP/miui-original/base.zip" "$RUNNER_TEMP/MIUIWeatherGlobal.apk"
+          unzip -t "$RUNNER_TEMP/MIUIWeatherGlobal.apk" | tail -n 2
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+
+      - name: Install build tools
+        run: |
+          set -euxo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          curl -L --fail --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o "$RUNNER_TEMP/apktool.jar"
+
+      - name: Decode original resources and DEX to smali
+        run: |
+          set -euxo pipefail
+          java -jar "$RUNNER_TEMP/apktool.jar" d -f "$RUNNER_TEMP/MIUIWeatherGlobal.apk" -o "$RUNNER_TEMP/miui-standalone"
+          test -s "$RUNNER_TEMP/miui-standalone/AndroidManifest.xml"
+          test -d "$RUNNER_TEMP/miui-standalone/smali"
+          test -s "$RUNNER_TEMP/miui-standalone/res/layout/activity_main.xml"
+          grep -q 'com.miui.weather2.ActivityWeatherMain' "$RUNNER_TEMP/miui-standalone/AndroidManifest.xml"
+
+      - name: Give the clone a unique Android package and provider authorities
+        run: |
+          set -euxo pipefail
+          python3 - "$RUNNER_TEMP/miui-standalone" <<'PY'
+          from pathlib import Path
+          import re, sys, xml.etree.ElementTree as ET
+
+          root = Path(sys.argv[1])
+          manifest_path = root / "AndroidManifest.xml"
+          text = manifest_path.read_text(encoding="utf-8")
+          text, n = re.subn(r'(<manifest\\b[^>]*\\bpackage=")[^"]+(")', r'\\g<1>com.rostovcoolov.miuweather.original\\2', text, count=1)
+          if n != 1:
+              raise SystemExit("Could not safely change manifest package")
+          text = text.replace('com.miui.weather2.FileProvider', 'com.rostovcoolov.miuweather.original.FileProvider')
+          text = text.replace('com.miui.weather2.androidx-startup', 'com.rostovcoolov.miuweather.original.androidx-startup')
+          text = text.replace('com.miui.weather2.provider.bugreport', 'com.rostovcoolov.miuweather.original.provider.bugreport')
+          text = text.replace('weather;weatherinfo', 'miuiweather_research;miuiweatherinfo_research')
+          manifest_path.write_text(text, encoding="utf-8")
+
+          ns = {'android': 'http://schemas.android.com/apk/res/android'}
+          tree = ET.parse(manifest_path)
+          app = tree.getroot().find('application')
+          if app is None:
+              raise SystemExit("Manifest has no application element")
+          providers = [p for p in app.findall('provider') if p.get('{%s}name' % ns['android']) == 'com.miui.weather2.providers.WeatherProvider']
+          if len(providers) != 1:
+              raise SystemExit(f"Expected exactly one WeatherProvider, found {len(providers)}")
+          authorities = providers[0].get('{%s}authorities' % ns['android'])
+          if authorities != 'miuiweather_research;miuiweatherinfo_research':
+              raise SystemExit(f"Unexpected WeatherProvider authorities: {authorities!r}")
+
+          smali_dirs = sorted(root.glob('smali*'))
+          provider_files = [p for d in smali_dirs for p in d.rglob('WeatherProvider.smali')]
+          if len(provider_files) != 1:
+              raise SystemExit(f"Expected one WeatherProvider.smali, found {len(provider_files)}")
+          provider = provider_files[0]
+          code = provider.read_text(encoding='utf-8')
+          code, a = re.subn(r'(^\\s*const-string(?:/jumbo)?\\s+[^,]+, )"weather"(?=\\s*$)', r'\\1"miuiweather_research"', code, flags=re.M)
+          code, b = re.subn(r'(^\\s*const-string(?:/jumbo)?\\s+[^,]+, )"weatherinfo"(?=\\s*$)', r'\\1"miuiweatherinfo_research"', code, flags=re.M)
+          if a < 1 or b < 1:
+              raise SystemExit(f"Could not locate both provider authority constants (weather={a}, weatherinfo={b})")
+          provider.write_text(code, encoding='utf-8')
+
+          uri_files = 0
+          for d in smali_dirs:
+              for p in d.rglob('*.smali'):
+                  s = p.read_text(encoding='utf-8', errors='strict')
+                  changed = s.replace('content://weather/', 'content://miuiweather_research/')
+                  changed = changed.replace('content://weatherinfo/', 'content://miuiweatherinfo_research/')
+                  if changed != s:
+                      p.write_text(changed, encoding='utf-8')
+                      uri_files += 1
+
+          remaining = []
+          for d in smali_dirs:
+              for p in d.rglob('*.smali'):
+                  s = p.read_text(encoding='utf-8', errors='strict')
+                  if 'content://weather/' in s or 'content://weatherinfo/' in s:
+                      remaining.append(str(p))
+          if remaining:
+              raise SystemExit("Old provider URIs remain: " + ", ".join(remaining[:10]))
+
+          print(f"Standalone package set. Patched provider constants ({a}, {b}) and URI references in {uri_files} smali files.")
+          print("Java class names remain com.miui.weather2.* intentionally; only Android application identity and provider authorities are isolated.")
+          PY
+
+      - name: Build, align, sign, and verify standalone APK
+        run: |
+          set -euxo pipefail
+          java -jar "$RUNNER_TEMP/apktool.jar" b "$RUNNER_TEMP/miui-standalone" -o "$RUNNER_TEMP/MIUIWeather-standalone-unsigned.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$RUNNER_TEMP/MIUIWeather-standalone-unsigned.apk" "$RUNNER_TEMP/MIUIWeather-standalone-aligned.apk"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/research-standalone.jks" -storepass android -keypass android -alias research -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=MIUI Weather Standalone Research"
+          mkdir -p dist
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/research-standalone.jks" --ks-pass pass:android --key-pass pass:android --out dist/MIUIWeather-Standalone.apk "$RUNNER_TEMP/MIUIWeather-standalone-aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs dist/MIUIWeather-Standalone.apk
+          "$BUILD_TOOLS/aapt" dump badging dist/MIUIWeather-Standalone.apk | tee dist/badging.txt | head -n 8
+          grep -q "package: name='com.rostovcoolov.miuweather.original'" dist/badging.txt
+          sha256sum dist/MIUIWeather-Standalone.apk | tee dist/SHA256SUMS.txt
+          stat -c '%n %s bytes' dist/MIUIWeather-Standalone.apk
+
+      - name: Upload standalone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: miui-weather-standalone
+          path: |
+            dist/MIUIWeather-Standalone.apk
+            dist/SHA256SUMS.txt
+            dist/badging.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload patched decoded project
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: miui-weather-standalone-decoded
+          path: ${{ runner.temp }}/miui-standalone/
+          if-no-files-found: error
+          retention-days: 7
