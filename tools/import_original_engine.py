@@ -91,11 +91,7 @@ def main() -> int:
         f"{APP_NAMESPACE}:raw/{item['resource_name']} = {item['resource_id']}"
         for item in raw_map["resources"]
     ]
-    STABLE_IDS.write_text(
-        "# Original MIUI Weather raw resource IDs from resources.arsc.\n"
-        + "\n".join(stable_lines) + "\n",
-        encoding="utf-8",
-    )
+    STABLE_IDS.write_text("\n".join(stable_lines) + "\n", encoding="utf-8")
 
     raw_out = DEST_ASSETS / "raw-resource-map.json"
     raw_out.parent.mkdir(parents=True, exist_ok=True)
