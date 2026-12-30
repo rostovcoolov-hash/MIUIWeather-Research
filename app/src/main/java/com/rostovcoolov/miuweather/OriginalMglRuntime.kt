@@ -34,8 +34,8 @@ object OriginalMglRuntime {
             val method = delegate.javaClass.getDeclaredMethod(
                 "F",
                 String::class.java,
-                Int::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType
+                Int::class.javaPrimitiveType!!,
+                Boolean::class.javaPrimitiveType!!
             )
             method.isAccessible = true
             method.invoke(delegate, cityId, weatherType, animated)
