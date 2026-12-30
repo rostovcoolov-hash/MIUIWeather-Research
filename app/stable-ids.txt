@@ -1,5 +1,3 @@
-# Stable AAPT2 resource IDs recovered from the original MIUI Weather APK.
-# Generated from resources.arsc; keep names and values unchanged.
 com.rostovcoolov.miuweather:raw/action_ddf_data = 0x7f100000
 com.rostovcoolov.miuweather:raw/annulus_new = 0x7f100001
 com.rostovcoolov.miuweather:raw/bg_lut = 0x7f100002
